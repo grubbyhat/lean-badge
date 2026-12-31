@@ -22,11 +22,45 @@ def Chain.step (c : Chain) : Chain :=
     let n := nibble c.scalar j
     ⟨c.scalar, j, if n != 0 then Point.add r baseTable[n]! else r⟩
 
+/-- `Point.encode` in five steps: nearly all of it is one inversion, z^(2^255 - 21), by the same chain as
+`Fe.invert`. `x50` and `x100` are z to the 2^50 - 1 and 2^100 - 1. -/
+inductive Encoding where
+  | start (p : Point)
+  | to50 (p : Point) (a11 x50 : Fe)
+  | to100 (p : Point) (a11 x50 x100 : Fe)
+  | to200 (p : Point) (a11 x50 x100 half : Fe)
+  | to250 (p : Point) (a11 x50 x200 : Fe)
+  | done (b : ByteArray)
+
+def Encoding.step : Encoding → Encoding
+  | .start p =>
+    let a := p.z
+    let a2 := Fe.sq a
+    let a9 := Fe.mul a (Fe.sqn a2 2)
+    let a11 := Fe.mul a2 a9
+    let x5 := Fe.mul a9 (Fe.sq a11)
+    let x10 := Fe.mul (Fe.sqn x5 5) x5
+    let x20 := Fe.mul (Fe.sqn x10 10) x10
+    let x40 := Fe.mul (Fe.sqn x20 20) x20
+    .to50 p a11 (Fe.mul (Fe.sqn x40 10) x10)
+  | .to50 p a11 x50 => .to100 p a11 x50 (Fe.mul (Fe.sqn x50 50) x50)
+  | .to100 p a11 x50 x100 => .to200 p a11 x50 x100 (Fe.sqn x100 50)
+  | .to200 p a11 x50 x100 half => .to250 p a11 x50 (Fe.mul (Fe.sqn half 50) x100)
+  | .to250 p a11 x50 x200 =>
+    let zi := Fe.mul (Fe.sqn (Fe.mul (Fe.sqn x200 50) x50) 5) a11
+    let x := Fe.mul p.x zi
+    let y := Fe.mul p.y zi
+    .done (Fe.pack (Fe.reduced y) (if Fe.isNegative x then 1 else 0))
+  | .done b => .done b
+
 inductive Job where
   | key (msg a pref : ByteArray) (c : Chain)
+  | keyOut (msg a pref : ByteArray) (e : Encoding)
   | nonce (msg a pref pk : ByteArray)
   | commit (msg a pk r : ByteArray) (c : Chain)
-  | last (msg a pk r rEnc : ByteArray)
+  | commitOut (msg a pk r : ByteArray) (e : Encoding)
+  | challenge (msg a pk r rEnc : ByteArray)
+  | last (a pk r rEnc k : ByteArray)
   | done (pk sig : ByteArray)
 
 def Job.start (seed msg : ByteArray) : Job :=
@@ -35,15 +69,22 @@ def Job.start (seed msg : ByteArray) : Job :=
 
 def Job.step : Job → Job
   | .key msg a pref c =>
-    if c.left == 0 then .nonce msg a pref (Point.encode c.point) else .key msg a pref c.step
+    if c.left == 0 then .keyOut msg a pref (.start c.point) else .key msg a pref c.step
+  | .keyOut msg a pref e =>
+    match e.step with
+    | .done pk => .nonce msg a pref pk
+    | e => .keyOut msg a pref e
   | .nonce msg a pref pk =>
     let r := scReduce (Sha512.hash (pref ++ msg))
     .commit msg a pk r (Chain.start r)
   | .commit msg a pk r c =>
-    if c.left == 0 then .last msg a pk r (Point.encode c.point) else .commit msg a pk r c.step
-  | .last msg a pk r rEnc =>
-    let k := scReduce (Sha512.hash (rEnc ++ pk ++ msg))
-    .done pk (rEnc ++ scMulAdd k a r)
+    if c.left == 0 then .commitOut msg a pk r (.start c.point) else .commit msg a pk r c.step
+  | .commitOut msg a pk r e =>
+    match e.step with
+    | .done rEnc => .challenge msg a pk r rEnc
+    | e => .commitOut msg a pk r e
+  | .challenge msg a pk r rEnc => .last a pk r rEnc (scReduce (Sha512.hash (rEnc ++ pk ++ msg)))
+  | .last a pk r rEnc k => .done pk (rEnc ++ scMulAdd k a r)
   | .done pk sig => .done pk sig
 
 def Job.working : Job → Bool
@@ -51,10 +92,13 @@ def Job.working : Job → Bool
   | _ => true
 
 def Job.percent : Job → Nat
-  | .key _ _ _ c => (64 - c.left) * 100 / 130
-  | .nonce _ _ _ _ => 50
-  | .commit _ _ _ _ c => 50 + (64 - c.left) * 100 / 130
-  | .last _ _ _ _ _ => 99
+  | .key _ _ _ c => (64 - c.left) * 45 / 64
+  | .keyOut .. => 47
+  | .nonce .. => 50
+  | .commit _ _ _ _ c => 50 + (64 - c.left) * 45 / 64
+  | .commitOut .. => 97
+  | .challenge .. => 98
+  | .last .. => 99
   | .done _ _ => 100
 
 def Job.finish : Nat → Job → Job

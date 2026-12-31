@@ -21,7 +21,8 @@ extern size_t rt_live_objects(void);
 #define LINES 6
 static lean_object *state;
 static ui_obj title_label, line_label[LINES], time_label;
-static uint32_t sign_start, sign_work; // ms: when signing began, time Lean spent
+static uint32_t sign_start, sign_work, slowest, drawn; // ms: when signing began, time Lean
+                                                      // spent, its longest step, last redraw
 static int signing;
 
 static int busy(void)
@@ -99,6 +100,7 @@ int32_t on_key(int32_t key, int32_t repeat)
         signing = 1;
         sign_start = t0;
         sign_work = took;
+        slowest = 0;
     } else if (key == KEY_SELECT && !signing) {
         snprintf(text, sizeof text, "Lean took %u ms", (unsigned)took);
     }
@@ -117,8 +119,10 @@ void on_tick(int32_t ms)
     }
     uint32_t t0 = sys_millis(), t = t0;
     do {
+        uint32_t before = t;
         state = lean_badge_work(state);
         t = sys_millis();
+        slowest = t - before > slowest ? t - before : slowest;
     } while (t - t0 < 120 && busy());
     sign_work += t - t0;
     if (!busy()) {
@@ -129,9 +133,12 @@ void on_tick(int32_t ms)
         ui_label_text(time_label, text);
         lean_inc(state);
         lean_object *report = lean_badge_report(state);
-        printf("signed %s\nsigned: %u ms, %u ms of it Lean, %u objects\n", lean_string_cstr(report),
-               (unsigned)wall, (unsigned)sign_work, (unsigned)rt_live_objects());
+        printf("signed %s\nsigned: %u ms, slowest step %u ms, %u ms of it Lean, %u objects\n", lean_string_cstr(report),
+               (unsigned)wall, (unsigned)slowest, (unsigned)sign_work, (unsigned)rt_live_objects());
         lean_dec(report);
+    } else if (t - drawn < 250) {
+        return;
     }
+    drawn = t;
     draw();
 }
