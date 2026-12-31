@@ -164,23 +164,23 @@ static void draw(void)
     drawn = sys_millis();
 }
 
-// The 8 lights, as Lean says; only the ones that change are set.
+// The 8 lights, as Lean says, dim enough to film; only the ones that change are set.
 static void lights(void)
 {
     static uint32_t was[LED_COUNT];
-    uint32_t v = ASK(lean_badge_lights), now = sys_millis() / 90;
+    uint32_t v = ASK(lean_badge_lights), now = sys_millis() / 180;
     for (uint32_t i = 0; i < LED_COUNT; i++) {
         uint32_t c = 0;
         if (v <= 64) {
             uint32_t part = v > i * 8 ? v - i * 8 : 0;
-            c = part >= 8 ? 0x1440C0 : part ? 0x030A20 * (part / 3 + 1) : 0;
+            c = part >= 8 ? 0x03091C : part ? 0x01030A : 0;
         } else if (v == 100) {
             uint32_t behind = (now - i) % LED_COUNT;
-            c = behind == 0 ? 0x1440C0 : behind == 1 ? 0x061440 : 0;
+            c = behind == 0 ? 0x03091C : behind == 1 ? 0x01030A : 0;
         } else if (v == 101) {
-            c = 0x00B040;
+            c = 0x001A09;
         } else if (v == 102) {
-            c = 0xB00000;
+            c = 0x1A0000;
         }
         if (c != was[i]) {
             was[i] = c;

@@ -114,7 +114,7 @@ export function script(c: any) {
     want(n + '.sns', enc58(dave).slice(0, 22), enc58(dave).slice(22));
     key('up'); key('select'); want('Send 0.002 SOL?'); none(); key('select');
     check(dave, 2000000); want('Lean is signing', 'Signing.Chain.step  64/64', 'Signed by Lean', 'Sent 0.002 SOL', 'https://solscan.io/tx/');
-    if (leds.size !== 8 || new Set(leds.values()).size !== 1 || [...leds.values()][0] !== String(0x00b040)) bad('lights are not all green: ' + [...leds]); key('select'); done();
+    if (leds.size !== 8 || new Set(leds.values()).size !== 1 || [...leds.values()][0] !== String(0x001a09)) bad('lights are not all green: ' + [...leds]); key('select'); done();
   }
   begin('pay an address'); typed = enc58(dave); key('select'); key('select'); key('select'); check(dave, 1000000); want('Sent 0.001 SOL'); key('select'); done();
   begin('backing out sends nothing'); key('select'); key('select'); key('back'); key('back'); none(); done();
