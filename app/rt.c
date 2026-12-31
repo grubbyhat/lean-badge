@@ -239,6 +239,7 @@ lean_object *lean_string_to_utf8(lean_object *s)
     size_t n = lean_string_size(s) - 1;
     lean_object *r = lean_alloc_sarray(1, n, n);
     memcpy(lean_to_sarray(r)->m_data, lean_string_cstr(s), n);
+    lean_dec(s); // the string is ours to release
     return r;
 }
 
