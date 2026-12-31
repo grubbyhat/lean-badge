@@ -295,12 +295,25 @@ lean_object *lean_cstr_to_nat(char const *n) { (void)n; BIG; }
 uint8_t lean_uint8_of_big_nat(lean_object *a) { (void)a; BIG; }
 uint32_t lean_uint32_of_big_nat(lean_object *a) { (void)a; BIG; }
 uint64_t lean_uint64_of_big_nat(lean_object *a) { (void)a; BIG; }
+bool lean_sarray_eq_cold(lean_object *a, lean_object *b) // same size already
+{
+    return memcmp(lean_sarray_cptr(a), lean_sarray_cptr(b), lean_sarray_size(a)) == 0;
+}
+
 size_t lean_usize_of_big_nat(lean_object *a) { (void)a; BIG; }
 
 // --- starting ----------------------------------------------------------------------------
-// The app uses nothing from Lean's library that needs setting up first.
+// All the app uses from Lean's library that needs setting up is the empty byte array.
+lean_object *l_ByteArray_empty;
 void lean_initialize_runtime_module(void) {}
-lean_object *initialize_Init(uint8_t builtin) { (void)builtin; return lean_io_result_mk_ok(lean_box(0)); }
+lean_object *initialize_Init(uint8_t builtin) {
+    (void)builtin;
+    if (!l_ByteArray_empty) {
+        l_ByteArray_empty = lean_alloc_sarray(1, 0, 0);
+        lean_mark_persistent(l_ByteArray_empty);
+    }
+    return lean_io_result_mk_ok(lean_box(0));
+}
 
 // Lean's own internal checks: on in the checked build, compiled out otherwise.
 void lean_notify_assert(const char *file, int line, const char *what)
