@@ -22,6 +22,26 @@ def Chain.step (c : Chain) : Chain :=
     let n := nibble c.scalar j
     ⟨c.scalar, j, if n != 0 then Point.add r baseTable[n]! else r⟩
 
+/-- `scReduce`, bit by bit from the top as in the original, with the running value in plain machine words
+so that nothing is allocated. `n` bits of `h` are left. -/
+def reduceFrom (h : ByteArray) : Nat → UInt64 → UInt64 → UInt64 → UInt64 → ByteArray
+  | 0, r0, r1, r2, r3 => words r0 r1 r2 r3
+  | n + 1, r0, r1, r2, r3 =>
+    let b := (Fast.byte h (n / 8) >>> (n % 8).toUInt64) &&& 1
+    let r3 := (r3 <<< 1) ||| (r2 >>> 63)
+    let r2 := (r2 <<< 1) ||| (r1 >>> 63)
+    let r1 := (r1 <<< 1) ||| (r0 >>> 63)
+    let r0 := (r0 <<< 1) ||| b
+    if geL r0 r1 r2 r3 then
+      let b0 : UInt64 := if r0 < l0 then 1 else 0
+      let t1 := r1 - l1
+      let b1 : UInt64 := if r1 < l1 || t1 < b0 then 1 else 0
+      let b2 : UInt64 := if r2 < b1 then 1 else 0
+      reduceFrom h n (r0 - l0) (t1 - b0) (r2 - b1) (r3 - l3 - b2)
+    else reduceFrom h n r0 r1 r2 r3
+
+def reduce (h : ByteArray) : ByteArray := reduceFrom h (8 * h.size) 0 0 0 0
+
 /-- Four bytes at `o`, least significant first. -/
 def le32 (b : ByteArray) (o : Nat) : UInt64 :=
   Fast.byte b o ||| (Fast.byte b (o + 1) <<< 8) ||| (Fast.byte b (o + 2) <<< 16) ||| (Fast.byte b (o + 3) <<< 24)
@@ -45,13 +65,13 @@ def mulAdd (a b c : ByteArray) : ByteArray := Id.run do
     out := Fast.push32 out w[i]!
   return out
 
--- Against the byte-by-byte original, on the largest numbers and on mixed ones.
+-- Both against the originals, on the largest numbers and on mixed ones.
 #guard
   let ones := Hex.decode "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
   let x := Sha512.hash "x".toUTF8
   let y := Sha512.hash "y".toUTF8
   let all := [ones, Fast.slice x 0 32, Fast.slice x 32 64, Fast.slice y 0 32, Hex.decode "", Fast.slice y 32 64].filter (·.size == 32)
-  all.all fun a => all.all fun b => all.all fun c => scReduce (mulAdd a b c) == scMulAdd a b c
+  all.all fun a => all.all fun b => all.all fun c => reduce (mulAdd a b c) == scMulAdd a b c
 
 /-- `Point.encode` in five steps: nearly all of it is one inversion, z^(2^255 - 21), by the same chain as
 `Fe.invert`. `x50` and `x100` are z to the 2^50 - 1 and 2^100 - 1. -/
@@ -107,7 +127,7 @@ def Job.step : Job → Job
     | .done pk => .nonce msg a pref pk
     | e => .keyOut msg a pref e
   | .nonce msg a pref pk =>
-    let r := scReduce (Sha512.hash (pref ++ msg))
+    let r := reduce (Sha512.hash (pref ++ msg))
     .commit msg a pk r (Chain.start r)
   | .commit msg a pk r c =>
     if c.left == 0 then .commitOut msg a pk r (.start c.point) else .commit msg a pk r c.step
@@ -115,9 +135,9 @@ def Job.step : Job → Job
     match e.step with
     | .done rEnc => .challenge msg a pk r rEnc
     | e => .commitOut msg a pk r e
-  | .challenge msg a pk r rEnc => .product a pk r rEnc (scReduce (Sha512.hash (rEnc ++ pk ++ msg)))
+  | .challenge msg a pk r rEnc => .product a pk r rEnc (reduce (Sha512.hash (rEnc ++ pk ++ msg)))
   | .product a pk r rEnc k => .last pk rEnc (mulAdd k a r)
-  | .last pk rEnc wide => .done pk (rEnc ++ scReduce wide)
+  | .last pk rEnc wide => .done pk (rEnc ++ reduce wide)
   | .done pk sig => .done pk sig
 
 def Job.working : Job → Bool
