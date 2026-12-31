@@ -38,7 +38,7 @@ extern uint32_t lean_badge_trace_at(obj state);
 
 #define LINES 9
 #define BLUE 0x386EE0u // Lean's own, from the logo on lean-lang.org
-enum { PLAIN, OPENING, HOME, TRACE, QR, LIST };
+enum { PLAIN, OPENING, HOME, TRACE, QR, LIST, CODE };
 static obj state;
 static ui_obj title_label, line_label[LINES], canvas;
 static char shown_qr[128], kind[16];
@@ -82,17 +82,19 @@ static void build(uint32_t layout, const char *q)
             badge_obj_free(&line_label[i]);
         }
     }
-    static const short title_y[] = {20, 150, 18, 26, 4, 10}, text_y[] = {72, 158, 76, 6, 164, 44};
+    static const short title_y[] = {20, 150, 18, 26, 4, 10, 6}, text_y[] = {72, 158, 68, 6, 164, 44, 34};
     ui_label_opts big = {.size = layout >= TRACE ? 20 : 32, .color = BLUE, .w = UI_W, .align = UI_CENTER};
     ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
     title_label = ui_label(0, title_y[layout], "", &big);
-    nlines = layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 4 : layout == LIST ? 8 : 6;
+    nlines = layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 5 : layout == LIST || layout == CODE ? 8 : 6;
     for (int i = 0; i < nlines; i++) {
         ui_label_opts mono = {.size = 12, .color = COL_DIM, .mono = 1};
         ui_label_opts item = {.size = 20, .color = COL_DIM, .w = UI_W, .align = UI_CENTER};
         line_label[i] = layout == TRACE && i ? ui_label(16, 58 + 17 * (i - 1), "", &mono)
-             : layout == HOME && i < 3   ? ui_label(0, text_y[layout] + 32 * i, "", &item)
-                                         : ui_label(0, text_y[layout] + (layout == HOME ? 34 : layout == LIST ? 19 : 18) * i, "", &text);
+             : layout == CODE && i == 7  ? ui_label(0, 176, "", &big)
+             : layout == CODE && i       ? ui_label(16, 62 + 17 * (i - 1), "", &mono)
+             : layout == HOME && i < 4   ? ui_label(0, text_y[layout] + 28 * i, "", &item)
+                                         : ui_label(0, text_y[layout] + (layout == HOME ? 30 : layout == LIST ? 19 : 18) * i, "", &text);
     }
     canvas_done = 0;
     if (layout == OPENING) {
@@ -134,24 +136,26 @@ static void draw(void)
         build(layout, q);
     }
     ui_label_text(title_label, layout == OPENING ? "" : lean_string_cstr(title));
-    set_lines(0, layout == TRACE ? 1 : nlines, lean_string_cstr(body));
+    set_lines(0, layout == TRACE || layout == CODE ? 1 : nlines, lean_string_cstr(body));
     if (layout == OPENING) {
         draw_logo(steps * 72 / 64, 24);
-    } else if (layout == TRACE) {
+    } else if (layout == TRACE || layout == CODE) {
         obj trace = ASK(lean_badge_trace);
         uint32_t at = ASK(lean_badge_trace_at);
         // The last line has no room of its own: it takes the badge check's.
         const char *t = lean_string_cstr(trace);
         set_lines(1, nlines, t);
-        for (int i = 1; i < nlines; i++) {
+        for (int i = 1; i < (layout == CODE ? 7 : nlines); i++) {
             ui_label_color(line_label[i], (uint32_t)i - 1 < at ? COL_TEXT : (uint32_t)i - 1 == at ? BLUE : COL_DIM);
         }
-        draw_steps(steps);
+        if (layout == TRACE) {
+            draw_steps(steps);
+        }
         lean_dec(trace);
     }
     if (layout == HOME || layout == LIST) { // the chosen line
         uint32_t at = ASK(lean_badge_trace_at);
-        for (int i = 0; i < (layout == HOME ? 3 : nlines); i++) {
+        for (int i = 0; i < (layout == HOME ? 4 : nlines); i++) {
             ui_label_color(line_label[i], (uint32_t)i == at ? BLUE : COL_DIM);
         }
     }

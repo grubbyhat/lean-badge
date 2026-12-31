@@ -102,7 +102,14 @@ export function script(c: any) {
   if (FRESH) return;
 
   begin('nothing sent yet'); key('down'); key('select'); want('Nothing sent yet'); key('select'); key('back'); key('up'); done();
-  begin('own address as a QR code'); key('down'); key('down'); key('select'); want('solana:' + enc58(pubOf(seed)), enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22)); key('back'); key('up'); key('up'); done();
+  begin('own address as a QR code'); key('down'); key('down'); key('down'); key('select'); want('solana:' + enc58(pubOf(seed)), enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22)); key('back'); key('up'); key('up'); key('up'); done();
+
+  begin('run the counter'); key('down'); key('down'); key('select'); want('Counter: add one'); key('select'); settle(); settle();
+  want('Add one', 'Counter: success', '42'); key('select'); settle(); settle(); want('43'); key('back'); none(); done();
+  begin('run the vault'); key('down'); key('select'); settle(); settle(); settle(); want('Did the owner sign?', 'Is there enough inside?', 'Vault 5   Dave 0', 'Vault 3   Dave 2', 'Vault: success');
+  key('select'); settle(); settle(); settle(); want('Vault 1   Dave 4'); log = []; key('select'); settle(); settle(); settle(); want('Not enough inside', 'Vault said no', 'Vault 1   Dave 4'); done();
+  begin('one line at a time'); key('back'); key('select'); key('select'); want('SELECT next line'); log = []; key('select'); settle(); const n = new Set(log.join('\n').match(/Vault  \d+/g)); if (n.size > 1) bad('moved ' + [...n]);
+  key('right'); settle(); settle(); settle(); want('Vault: success'); key('back'); key('back'); key('up'); key('up'); none(); done();
 
   if (places('bonfida')[0] !== 'Crf8hzfthWGbGbLTVCiqRqV5MVnbpHB1L9KQMd6gsinb') { step = 'this test'; bad('derives names wrongly'); }
   for (const n of ['dave', 'bonfida', 'toly', 'a', 'x-1', 'solana']) {

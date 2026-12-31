@@ -1,4 +1,5 @@
 import Replay
+import Svm
 /-
 The app, in Lean. This file decides everything the badge shows, what each
 button does and what is asked of Solana. `lean -c` turns it into C, which is
@@ -24,6 +25,8 @@ inductive Screen where
   | receive
   | history (at_ : Nat)
   | replay (e : Entry) (at_ : Nat) (job : Replay.Job)
+  | programs (at_ : Nat)
+  | program (vault : Bool) (m : Svm.Machine) (playing : Bool)
   | typing
   | finding (name : ByteArray) (got : Array ByteArray) (texts : Array String) (now : Pda)
   | asking (name : ByteArray)
@@ -137,17 +140,36 @@ inductive Event where
   | reply (seq : Nat) (ok : Bool) (t : ByteArray)
   | work
 
+/-- The vault pays 2 SOL to Dave, signed for by this badge's wallet. All pretend. -/
+def vaultRun (s : State) (inside outside : UInt64) : Svm.Machine :=
+  Svm.vault (match s.keys with | some k => k.pk | none => zero32) inside outside 2000000000
+
 /-- 0 UP, 1 DOWN, 2 LEFT, 3 RIGHT, 4 SELECT, 5 CANCEL. -/
 def press (s : State) (k : UInt32) : State :=
   match s.screen with
   | .home i =>
     if k == 0 then { s with screen := .home (i - 1) }
-    else if k == 1 then { s with screen := .home (if i < 2 then i + 1 else i) }
+    else if k == 1 then { s with screen := .home (if i < 3 then i + 1 else i) }
     else if k == 3 then homeAt s i
     else if k == 4 then
-      if i == 0 then s.ask .typing "input" "" else if i == 1 then s.go (.history 0) else s.go .receive
+      if i == 0 then s.ask .typing "input" "" else if i == 1 then s.go (.history 0)
+      else if i == 2 then s.go (.programs 0) else s.go .receive
     else s
-  | .receive => if k == 5 || k == 4 then homeAt s 2 else s
+  | .receive => if k == 5 || k == 4 then homeAt s 3 else s
+  | .programs i =>
+    if k == 5 then homeAt s 2
+    else if k == 0 then { s with screen := .programs 0 }
+    else if k == 1 then { s with screen := .programs 1 }
+    else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
+    else s
+  | .program v m playing =>
+    if k == 5 then s.go (.programs (if v then 1 else 0))
+    else if k == 4 then
+      if !m.running then s.go (.program v (if v then vaultRun s m.inside m.outside else Svm.counter m.counted) true)
+      else if playing then { s with screen := .program v m false }
+      else { s with screen := .program v m.step false }
+    else if k == 3 then { s with screen := .program v m true }
+    else s
   | .history i =>
     if k == 5 then homeAt s 1
     else if k == 0 then { s with screen := .history (i - 1) }
@@ -240,6 +262,7 @@ def advance (s : State) : State :=
     | .done _ sig => { s with screen := .signed p ((Hex.decode "01") ++ sig ++ msg) sig }
     | job => { s with screen := .signing p msg job }
   | .replay e i job => { s with screen := .replay e i job.step }
+  | .program v m playing => { s with screen := .program v m.step playing }
   | .signed p tx sig =>
     { s with last := tx }.ask (.sending p tx (base58 sig)) "send" ("[" ++ quote (base64 tx) ++ ",{\"encoding\":\"base64\",\"preflightCommitment\":\"confirmed\"}]")
   | _ => s
@@ -266,6 +289,7 @@ def busy (s : State) : Bool :=
   match s.screen with
   | .opening _ | .finding .. | .checking .. | .signing .. | .signed .. => true
   | .replay _ _ job => job.working
+  | .program _ m playing => playing && m.running
   | _ => false
 
 def twoLines (t : String) : String :=
@@ -301,6 +325,7 @@ def chainDone (s : State) : Nat :=
 def trace (s : State) : String :=
   match s.screen with
   | .replay _ _ job => job.lines
+  | .program v m _ => m.view ++ (if v then "Vault " ++ sol m.inside ++ "   Dave " ++ sol m.outside else Svm.dec m.counted)
   | _ => "Wallet.approve\nSha512.hash\nSigning.Chain.step  " ++ decimal (chainDone s)
     ++ "/64\nSigning.Encoding.step\nSha512.hash\nSigning.mulAdd\nSigning.reduce\nChecked by the badge"
 
@@ -312,15 +337,17 @@ def traceAt (s : State) : UInt32 :=
   | .replay _ _ (.hash _) => 3
   | .replay _ _ (.done ..) => 7
   | .replay .. => 5
-  | .home i | .history i => i.toUInt32
+  | .home i | .history i | .programs i => i.toUInt32
+  | .program _ m _ => m.past.size.toUInt32
   | _ => 0
 
-/-- 0 plain, 1 the opening, 2 the menu, 3 the trace, 5 a list. -/
+/-- 0 plain, 1 the opening, 2 the menu, 3 the trace, 5 a list, 6 a program. -/
 def layout (s : State) : UInt32 :=
   match s.screen with
   | .opening _ => 1
   | .home _ => 2
-  | .history _ => 5
+  | .history _ | .programs _ => 5
+  | .program .. => 6
   | .replay .. | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
   | _ => 0
 
@@ -329,6 +356,7 @@ def lights (s : State) : UInt32 :=
   match s.screen with
   | .opening _ | .signing .. | .hashing _ | .finding .. | .asking .. | .checking .. | .signed .. | .sending .. | .waiting .. => 100
   | .sent .. => 101
+  | .program _ m playing => if m.stopped == some 0 then 101 else if m.running && playing then 100 else 103
   | .failed _ => 102
   | _ => 103
 
@@ -341,6 +369,10 @@ def title (s : State) : String :=
   | .home _ => match s.balance with | some b => sol b ++ " SOL" | none => "Lean wallet"
   | .receive => "Top up this badge"
   | .history _ => "Sent"
+  | .programs _ => "Programs"
+  | .program v m _ =>
+    let name := if v then "Vault" else "Counter"
+    if m.running then name ++ "  " ++ decimal m.count else if m.stopped == some 0 then name ++ ": success" else name ++ " said no"
   | .replay _ _ (.done _ _ ok) => if ok then "Signature is real" else "Signature is wrong"
   | .replay .. => "Lean is checking"
   | .typing => "Who to pay"
@@ -359,13 +391,19 @@ def title (s : State) : String :=
 def body (s : State) : String :=
   match s.screen with
   | .opening job => "Lean is opening your wallet\n" ++ decimal (job.percent * 2) ++ "%"
-  | .home _ => "Send\nSent\nReceive\n" ++ s.note
+  | .home _ => "Send\nSent\nPrograms\nReceive\n" ++ s.note
   | .receive => twoLines (myText s)
   | .history _ => if s.sent.isEmpty then "Nothing sent yet" else Id.run do
       let mut t := ""
       for e in s.sent do
         t := t ++ sol e.pay.lamports ++ " SOL to " ++ payee e.pay ++ "\n"
       return t
+  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\n\nSolana programs written in Lean,\nbuilt with lean-svm and run on this\nbadge by Lean. Pretend SOL."
+  | .program v m _ =>
+    match m.stopped with
+    | some 0 => decimal m.units ++ " compute units"
+    | some why => if why == 0x600000000 then "Not enough inside" else if why == 0x1800000000 then "The number got too big" else "Error " ++ Svm.dec (why >>> 32)
+    | none => if m.fault.isEmpty then Svm.doing v m.pc else m.fault
   | .replay e .. => sol e.pay.lamports ++ " SOL to " ++ payee e.pay
   | .typing | .typingAmount _ => ""
   | .finding name _ _ _ | .asking name => textOf name ++ ".sns"
@@ -381,6 +419,10 @@ def hint (s : State) : String :=
   match s.screen with
   | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
+  | .programs _ => "SELECT run it   CANCEL back"
+  | .program _ m playing =>
+    if !m.running then "SELECT run it again   CANCEL back"
+    else if playing then "SELECT pause   CANCEL back" else "SELECT next line   RIGHT play   CANCEL back"
   | .replay _ _ job => if job.working then "CANCEL back" else "SELECT see it on Solana   CANCEL back"
   | .receive => "CANCEL back"
   | .amount .. => "UP/DOWN amount   RIGHT type it   SELECT next"
@@ -404,7 +446,7 @@ def qr (s : State) : String :=
 @[export lean_badge_work] def workC (s : State) : State := step s .work
 @[export lean_badge_busy] def busyC (s : State) : Bool := busy s
 @[export lean_badge_is_home] def homeC (s : State) : Bool := match s.screen with | .home _ | .opening _ => true | _ => false
-@[export lean_badge_slow] def slowC (s : State) : Bool := match s.screen with | .replay .. => true | _ => false
+@[export lean_badge_slow] def slowC (s : State) : Bool := match s.screen with | .replay .. | .program .. => true | _ => false
 @[export lean_badge_seq] def seqC (s : State) : UInt32 := s.seq.toUInt32
 @[export lean_badge_kind] def kindC (s : State) : String := s.kind
 @[export lean_badge_params] def paramsC (s : State) : String := s.params

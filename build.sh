@@ -15,7 +15,7 @@ one Fast
 one Hex & h=$!; one Sha512 & s=$!
 wait $h; wait $s
 one Sha256 & t=$!
-one Ed25519; one Signing; wait $t; one Wallet; one Replay; one Badge
+one Ed25519; one Signing; wait $t; one Wallet; one Replay & r=$!; one Svm; wait $r; one Badge
 lean -R lean lean/Reference.lean & ref=$!
 inc="$(lean --print-prefix)/include/lean"
 cp "$inc/version.h" out/app/lean/
