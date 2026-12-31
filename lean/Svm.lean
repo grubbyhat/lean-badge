@@ -212,7 +212,7 @@ def Machine.inside (m : Machine) : UInt64 := Fast.le64 m.mem 10416
 def Machine.outside (m : Machine) : UInt64 := Fast.le64 m.mem 20784
 
 /-- Compute units, as Solana counts them: one an instruction, a hundred for the log. -/
-def Machine.units (m : Machine) : Nat := m.count + (if m.log.isEmpty then 0 else 99)
+def Machine.units (m : Machine) : Nat := m.count + (if m.log.isEmpty then 0 else 100)
 
 /-- What the program is doing at this line, in words. -/
 def doing (isVault : Bool) (pc : Nat) : String :=

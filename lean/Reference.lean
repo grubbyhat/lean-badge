@@ -241,7 +241,8 @@ def finish (m : Svm.Machine) : Svm.Machine := Id.run do
 #guard let m := finish (Svm.vault Wallet.records 1 0 2); m.stopped == some 0x600000000 && m.inside == 1 && m.outside == 0
 #guard let m := finish (Svm.vault Wallet.records 5 0 2 false); m.stopped == some 0x800000000 && m.inside == 5
 #guard let m := finish (Svm.vault Wallet.records 5 0xffffffffffffffff 2); m.stopped == some 0x1800000000 && m.inside == 5
-#eval IO.println s!"compute units: counter {(finish (Svm.counter 41)).units}, vault {(finish (Svm.vault Wallet.records 5 0 2)).units}"
+-- The costs that lean-svm measured for the same two on a full Solana machine.
+#guard (finish (Svm.counter 41)).units == 50 && (finish (Svm.vault Wallet.records 5 0 2)).units == 195
 
 open Wallet in
 /-- The same, byte by byte. -/
