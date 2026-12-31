@@ -1,0 +1,148 @@
+// A script for Solana OS's mock-host: a fake Solana, and whole payments made
+// with the buttons. Addresses, transactions and signatures are worked out here
+// again without any of the app's code, and must be the same bytes.
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+
+const sha = (...p: (Uint8Array | string)[]) => { const h = createHash('sha256'); for (const x of p) h.update(x); return h.digest(); };
+const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const enc58 = (b: Uint8Array) => { let n = BigInt('0x' + Buffer.from(b).toString('hex')), o = ''; while (n) { o = A[Number(n % 58n)] + o; n /= 58n; } for (const x of b) { if (x) break; o = '1' + o; } return o; };
+const dec58 = (t: string) => { let n = 0n; for (const c of t) n = n * 58n + BigInt(A.indexOf(c)); return Buffer.from(n.toString(16).padStart(64, '0'), 'hex'); };
+
+const P = 2n ** 255n - 19n;
+const pow = (b: bigint, e: bigint) => { let r = 1n; for (b %= P; e; e >>= 1n, b = b * b % P) if (e & 1n) r = r * b % P; return r; };
+const D = (P - 121665n) * pow(121666n, P - 2n) % P;
+function onCurve(b: Uint8Array) {
+  const y = BigInt('0x' + Buffer.from(b).reverse().toString('hex')) & (2n ** 255n - 1n);
+  const u = (y * y - 1n + P) % P, v = (D * y * y + 1n) % P, x2 = u * pow(v, P - 2n) % P;
+  return x2 === 0n || pow(x2, (P - 1n) / 2n) === 1n;
+}
+function pda(program: string, ...seeds: Uint8Array[]) {
+  for (let bump = 255; bump >= 0; bump--) {
+    const h = sha(...seeds, Uint8Array.of(bump), dec58(program), 'ProgramDerivedAddress');
+    if (!onCurve(h)) return h;
+  }
+  throw new Error('no address');
+}
+const NAMES = 'namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX', ROOT = dec58('58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx'), ZERO = Buffer.alloc(32);
+const nameAt = (n: string, parent: Uint8Array, cls: Uint8Array = ZERO) => pda(NAMES, sha('SPL Name Service' + n), cls, parent);
+function places(name: string) {
+  const d = nameAt(name, ROOT);
+  return [d, pda('nftD3vbNkNqfj2Sd3HZwbpw4BxxKWr4AjGb9X38JeZk', Buffer.from('nft_record'), d), nameAt('\x01SOL', d),
+    nameAt('\x02SOL', d, dec58('2pMnqHvei2N5oDcVGCRdZx48gqti199wr5CsyTTafsbo'))].map(enc58);
+}
+const keyOf = (seed: Uint8Array) => createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]), format: 'der', type: 'pkcs8' });
+const pubOf = (seed: Uint8Array) => createPublicKey(keyOf(seed)).export({ format: 'der', type: 'spki' }).subarray(-32);
+
+const FRESH = !!process.env.FRESH;
+let seed: Buffer = sha('a test wallet, never used');
+const dave = pubOf(sha('dave')), hash = sha('a recent block');
+const store = new Map<string, any>();
+let typed = '', chain: Record<string, Buffer> = {}, sent: string[] = [], asked: any[] = [], plan = { send: 'ok', status: 'confirmed', err: null as any, balance: '5000000000' as any };
+let log: string[] = [];
+const print = console.log;
+console.log = (...a: any[]) => { log.push(a.join(' ')); print(...a); };
+
+export function install(c: any) {
+  c.api['storage.get'] = c.fn((a: any) => [store.get(c.str(a[0])) ?? c.NIL]);
+  c.api['storage.set'] = c.fn((a: any) => (store.set(c.str(a[0]), a[1]), []));
+  if (!FRESH) store.set('wallet', c.s(seed.toString('hex')));
+  c.api['ui.input'] = c.fn((a: any) => (c.later(a[2], [typed], 'input'), []));
+  c.api['crypto.verify'] = c.fn((a: any) => {
+    const [k, m, s] = a.map((x: any) => Buffer.from(x.v));
+    const want = sign(null, m, keyOf(seed));
+    return [c.b(Buffer.compare(k, pubOf(seed)) === 0 && Buffer.compare(s, want) === 0)];
+  });
+  c.api['rpc.call'] = c.fn((a: any) => {
+    const m = c.str(a[0]), p = c.v2js(a[1]), cb = a[a.length - 1];
+    asked.push([m, p]);
+    const value = (v: any) => c.later(cb, [true, { context: { slot: 1 }, value: v }], m);
+    if (m === 'getBalance') value(plan.balance);
+    else if (m === 'getLatestBlockhash') value({ blockhash: enc58(hash), lastValidBlockHeight: 9 });
+    else if (m === 'getMultipleAccounts') value(c.tbl(p[0].map((x: string) => chain[x] ? { data: [chain[x].subarray(0, 96).toString('base64'), 'base64'], lamports: 1 } : false)));
+    else if (m === 'getSignatureStatuses') value(plan.status === 'none' ? c.tbl([false]) : [{ confirmationStatus: plan.status, err: plan.err }]);
+    else if (m === 'sendTransaction') {
+      sent.push(p[0]);
+      if (plan.send === 'ok') c.later(cb, [true, enc58(Buffer.from(p[0], 'base64').subarray(1, 65))], m);
+      else c.later(cb, [false, plan.send], m);
+    } else c.problems.push('unexpected call ' + m);
+    return [];
+  });
+}
+
+export function script(c: any) {
+  const K = { up: 0, down: 1, left: 2, right: 3, select: 4, back: 5 } as Record<string, number>;
+  const settle = () => { for (let n = 0; n < 60; n++) { c.deliver(); c.run('on_tick', () => c.ex.on_tick(30)); c.deliver(); } };
+  const key = (k: string) => { c.run(`on_key(${k})`, () => c.ex.on_key(K[k], 0)); settle(); };
+  let step = '';
+  const bad = (why: string) => c.problems.push(`${step}: ${why}`);
+  const want = (...texts: string[]) => { const all = log.join('\n'); for (const t of texts) if (!all.includes(t)) bad(`"${t}" was not shown`); };
+  const begin = (name: string) => { step = name; log = []; sent = []; asked = []; plan = { send: 'ok', status: 'confirmed', err: null, balance: '5000000000' }; };
+  const done = () => print(`ok    ${step}`);
+  const own = (owner: Uint8Array, cls: Uint8Array = ZERO) => Buffer.concat([ROOT, owner, cls, Buffer.alloc(100)]);
+  const check = (to: Uint8Array, lamports: number) => {
+    if (sent.length !== 1) return bad(`${sent.length} transactions sent`);
+    const l = Buffer.alloc(8); l.writeBigUInt64LE(BigInt(lamports));
+    const msg = Buffer.concat([Buffer.from('01000103', 'hex'), pubOf(seed), to, ZERO, hash, Buffer.from('01020200010c02000000', 'hex'), l]);
+    const tx = Buffer.concat([Buffer.of(1), sign(null, msg, keyOf(seed)), msg]).toString('base64');
+    if (sent[0] !== tx) bad(`wrong transaction\n  app  ${sent[0]}\n  want ${tx}`);
+  };
+  const none = () => { if (sent.length) bad('something was sent'); };
+
+  step = 'starting';
+  if (FRESH) {
+    const h = c.str(store.get('wallet') ?? c.NIL);
+    if (!/^[0-9a-f]{64}$/.test(h)) return bad('no wallet saved');
+    seed = Buffer.from(h, 'hex');
+  }
+  settle();
+  want(enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22), '5 SOL');
+  done();
+  if (FRESH) return;
+
+  begin('own address as a QR code'); key('right'); want('solana:' + enc58(pubOf(seed))); key('back'); done();
+
+  if (places('bonfida')[0] !== 'Crf8hzfthWGbGbLTVCiqRqV5MVnbpHB1L9KQMd6gsinb') { step = 'this test'; bad('derives names wrongly'); }
+  for (const n of ['dave', 'bonfida', 'toly', 'a', 'x-1', 'solana']) {
+    const p = places(n);
+    chain = { [p[0]]: own(dave) };
+    begin(`pay ${n}.sns`); typed = n === 'toly' ? 'Toly.SNS' : n + (n === 'a' ? '' : '.sns');
+    key('select');
+    const got = asked.find((x) => x[0] === 'getMultipleAccounts')?.[1][0];
+    if (JSON.stringify(got) !== JSON.stringify(p)) bad(`looked in the wrong places\n  app  ${got}\n  want ${p}`);
+    want(n + '.sns', enc58(dave).slice(0, 22), enc58(dave).slice(22));
+    key('up'); key('select'); want('Send 0.002 SOL?'); none(); key('select');
+    check(dave, 2000000); want('Sent 0.002 SOL', 'https://solscan.io/tx/'); key('select'); done();
+  }
+  begin('pay an address'); typed = enc58(dave); key('select'); key('select'); key('select'); check(dave, 1000000); want('Sent 0.001 SOL'); key('select'); done();
+  begin('backing out sends nothing'); key('select'); key('select'); key('back'); key('back'); none(); done();
+
+  const d = places('dave'), refuse = (what: string, text: string, why: string, ch: Record<string, Buffer>) => {
+    begin(what); chain = ch; typed = text; key('select'); want(why, 'Nothing was sent'); key('select'); none(); done();
+  };
+  refuse('.sol is refused', 'dave.sol', ".sol names can't be looked up yet", {});
+  refuse('nonsense is refused', 'da ve!', "That isn't a .sns name", {});
+  refuse('unknown name', 'dave', 'Nobody has that name', {});
+  refuse('name held as an NFT', 'dave', 'held as an NFT', { [d[0]]: own(dave), [d[1]]: Buffer.concat([Buffer.of(2), Buffer.alloc(95)]) });
+  refuse('name with an old record', 'dave', 'points to another wallet', { [d[0]]: own(dave), [d[2]]: own(dave) });
+  refuse('name with a new record', 'dave', 'points to another wallet', { [d[0]]: own(dave), [d[3]]: own(dave) });
+  refuse('name owned by a program', 'dave', "isn't a person's wallet", { [d[0]]: own(dec58(d[0])) });
+  refuse('own wallet', enc58(pubOf(seed)), "this badge's own wallet", {});
+
+  const pay = (what: string, p: any, shows: string, hides = '') => {
+    begin(what); Object.assign(plan, p); typed = enc58(dave); key('select'); key('select'); key('select');
+    want(shows); if (sent.length !== 1) bad(`sent ${sent.length} times`);
+    if (hides && log.join('\n').includes(hides)) bad(`"${hides}" was shown`);
+    key('select'); done();
+  };
+  pay('refused by the node', { send: 'rpc -32002: Transaction simulation failed (AccountNotFound)' }, 'Nothing was sent', 'Sent 0');
+  pay('already processed is not "nothing sent"', { send: 'rpc -32002: Transaction simulation failed (AlreadyProcessed)' }, 'Sent 0.001 SOL', 'Nothing was sent');
+  pay('no answer, but it arrived', { send: 'timeout' }, 'Sent 0.001 SOL', 'Nothing was sent');
+  pay('no answer and never seen', { send: 'timeout', status: 'none' }, 'Not sure it arrived', 'Nothing was sent');
+  begin('too little SOL'); plan.balance = 900000; key('up'); typed = enc58(dave); key('select'); key('select'); want('Not enough SOL'); key('select'); none(); key('back'); done();
+  begin('refresh'); key('up'); want('5 SOL'); done();
+
+  // The same payment again and again: memory must come back to the same size.
+  const sizes: string[] = [];
+  for (let n = 0; n < 5; n++) { begin('repeat'); key('select'); key('select'); key('select'); check(dave, 1000000); sizes.push(log.filter((x) => /, \d+ objects/.test(x)).map((x) => x.match(/(\d+) objects/)![1]).join()); key('select'); }
+  step = 'memory stays the same'; if (new Set(sizes.slice(1)).size !== 1 || !sizes[1]) bad(sizes.join(' | ')); done();
+}

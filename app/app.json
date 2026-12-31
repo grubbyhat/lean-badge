@@ -1,12 +1,12 @@
 {
   "id": "lean",
   "name": "Lean",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "@mobydih",
-  "summary": "A program written in Lean 4, running on the badge.",
+  "summary": "Send SOL to a .sns name. Every payment is built and signed in Lean 4.",
   "icon": "star",
   "accent": "14F195",
   "category": "demos",
   "lang": "c",
-  "permissions": []
+  "permissions": ["rpc"]
 }

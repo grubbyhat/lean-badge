@@ -1,260 +1,267 @@
-import Signing
-
+import Wallet
 /-
-The app, in Lean. This file decides everything the badge shows and what each
-button does. `lean -c` turns it into C, which is built for the badge's chip.
+The app, in Lean. This file decides everything the badge shows, what each
+button does and what is asked of Solana. `lean -c` turns it into C, which is
+built for the badge's chip.
 -/
 namespace Badge
+open Wallet
 
-/-! ## SHA-256 -/
+structure Keys where
+  a : ByteArray
+  pref : ByteArray
+  pk : ByteArray
+  text : String
 
-def roundKeys : Array UInt32 := #[
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]
+inductive Screen where
+  | opening (job : Signing.Job)
+  | home
+  | receive
+  | about
+  | typing
+  | finding (name : ByteArray) (got : Array ByteArray) (now : Pda)
+  | asking (name : ByteArray)
+  | checking (name : String) (to : ByteArray)
+  | amount (p : Pay) (i : Nat)
+  | confirm (p : Pay) (i : Nat)
+  | hashing (p : Pay)
+  | signing (p : Pay) (msg : ByteArray) (job : Signing.Job)
+  | signed (p : Pay) (tx sig : ByteArray)
+  | sending (p : Pay) (tx : ByteArray) (sig : String)
+  | waiting (p : Pay) (sig : String) (tries : Nat)
+  | sent (p : Pay) (sig : String)
+  | unsure (p : Pay) (sig : String)
+  | failed (why : String)
 
-structure Words where
-  a : UInt32
-  b : UInt32
-  c : UInt32
-  d : UInt32
-  e : UInt32
-  f : UInt32
-  g : UInt32
-  h : UInt32
-
-def Words.start : Words :=
-  ⟨0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19⟩
-
-@[inline] def rotr (x n : UInt32) : UInt32 := (x >>> n) ||| (x <<< (32 - n))
-
-/-- The message, a 1 bit, zeros, then its length in bits: a whole number of 64-byte blocks. -/
-def pad (m : ByteArray) : ByteArray := Id.run do
-  let mut b := m.push 0x80
-  for _ in [0:(119 - m.size % 64) % 64] do
-    b := b.push 0
-  let bits : UInt32 := m.size.toUInt32 * 8
-  for _ in [0:4] do
-    b := b.push 0
-  b := b.push (bits >>> 24).toUInt8
-  b := b.push (bits >>> 16).toUInt8
-  b := b.push (bits >>> 8).toUInt8
-  return b.push bits.toUInt8
-
-def schedule (m : ByteArray) (off : Nat) : Array UInt32 := Id.run do
-  let mut w : Array UInt32 := Array.mkEmpty 64
-  for i in [0:16] do
-    let o := off + 4 * i
-    w := w.push (((m.get! o).toUInt32 <<< 24) ||| ((m.get! (o + 1)).toUInt32 <<< 16)
-      ||| ((m.get! (o + 2)).toUInt32 <<< 8) ||| (m.get! (o + 3)).toUInt32)
-  for i in [16:64] do
-    let x := w[i - 15]!
-    let y := w[i - 2]!
-    let s0 := rotr x 7 ^^^ rotr x 18 ^^^ (x >>> 3)
-    let s1 := rotr y 17 ^^^ rotr y 19 ^^^ (y >>> 10)
-    w := w.push (w[i - 16]! + s0 + w[i - 7]! + s1)
-  return w
-
-def compress (s : Words) (m : ByteArray) (off : Nat) : Words := Id.run do
-  let w := schedule m off
-  let mut v := s
-  for i in [0:64] do
-    let ⟨a, b, c, d, e, f, g, h⟩ := v
-    let s1 := rotr e 6 ^^^ rotr e 11 ^^^ rotr e 25
-    let ch := (e &&& f) ^^^ ((~~~e) &&& g)
-    let t1 := h + s1 + ch + roundKeys[i]! + w[i]!
-    let s0 := rotr a 2 ^^^ rotr a 13 ^^^ rotr a 22
-    let maj := (a &&& b) ^^^ (a &&& c) ^^^ (b &&& c)
-    v := ⟨t1 + (s0 + maj), a, b, c, d + t1, e, f, g⟩
-  return ⟨s.a + v.a, s.b + v.b, s.c + v.c, s.d + v.d, s.e + v.e, s.f + v.f, s.g + v.g, s.h + v.h⟩
-
-def sha256 (m : ByteArray) : Words := Id.run do
-  let p := pad m
-  let mut s := Words.start
-  for i in [0:p.size / 64] do
-    s := compress s p (64 * i)
-  return s
-
-/-! ## Text -/
-
-def digit (n : Nat) : Char :=
-  match n with
-  | 0 => '0' | 1 => '1' | 2 => '2' | 3 => '3' | 4 => '4' | 5 => '5' | 6 => '6' | 7 => '7'
-  | 8 => '8' | 9 => '9' | 10 => 'a' | 11 => 'b' | 12 => 'c' | 13 => 'd' | 14 => 'e' | _ => 'f'
-
-def decimalFrom : Nat → Nat → String → String
-  | 0, _, acc => acc
-  | fuel + 1, n, acc =>
-    let acc := "".push (digit (n % 10)) ++ acc
-    if n < 10 then acc else decimalFrom fuel (n / 10) acc
-
-def decimal (n : Nat) : String := decimalFrom 20 n ""
-
-def pushHex (s : String) (w : UInt32) : String := Id.run do
-  let mut s := s
-  for i in [0:8] do
-    s := s.push (digit ((w >>> (28 - 4 * i.toUInt32)) &&& 15).toNat)
-  return s
-
-def Words.hex (w : Words) : String :=
-  let top := pushHex (pushHex (pushHex (pushHex "" w.a) w.b) w.c) w.d
-  pushHex (pushHex (pushHex (pushHex (top.push '\n') w.e) w.f) w.g) w.h
-
--- Checked while building, against the published answers.
-#guard (sha256 "abc".toUTF8).hex ==
-  "ba7816bf8f01cfea414140de5dae2223\nb00361a396177a9cb410ff61f20015ad"
-#guard (sha256 "".toUTF8).hex ==
-  "e3b0c44298fc1c149afbf4c8996fb924\n27ae41e4649b934ca495991b7852b855"
-#guard (sha256 "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".toUTF8).hex ==
-  "248d6a61d20638b8e5c026930c3e6039\na33ce45964ff2167f6ecedd419db06c1"
-#guard decimal 0 == "0" && decimal 1207 == "1207"
-
-/-- Bytes as hex, 16 to a line. -/
-def hexLines (b : ByteArray) : String := Id.run do
-  let mut s := ""
-  for i in [0:b.size] do
-    if i != 0 && i % 16 == 0 then s := s.push '\n'
-    let x := (b.get! i).toNat
-    s := (s.push (digit (x / 16))).push (digit (x % 16))
-  return s
-
-/-! ## The app -/
-
-inductive Page where
-  | home | hash | sign | proof
-
-inductive Work where
-  | none
-  | busy (msg : String) (job : Signing.Job)
-  | signed (msg : String) (pk sig : ByteArray)
-
-structure View where
-  page : Page
-  hash : String
-  work : Work
-
+/-- What the badge is asked to do next: a kind, and what to send. `seq` numbers the requests, so an answer
+to an old one is ignored. -/
 structure State where
-  presses : Nat
-  view : View
+  keys : Option Keys
+  balance : Option UInt64
+  note : String
+  screen : Screen
+  kind : String
+  params : String
+  seq : Nat
 
-def start : State := ⟨0, ⟨.home, "", .none⟩⟩
+def start (seed : ByteArray) : State :=
+  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0⟩
 
-def Page.next : Page → Page
-  | .home => .hash
-  | .hash => .sign
-  | .sign => .proof
-  | .proof => .home
+def State.go (s : State) (screen : Screen) : State := { s with screen, kind := "", params := "", seq := s.seq + 1 }
+def State.ask (s : State) (screen : Screen) (kind params : String) : State :=
+  { s with screen, kind, params, seq := s.seq + 1 }
 
-def Page.prev : Page → Page
-  | .home => .proof
-  | .hash => .home
-  | .sign => .hash
-  | .proof => .sign
+def myText (s : State) : String := match s.keys with | some k => k.text | none => ""
 
-/-- What gets hashed or signed: "Lean" and the number of presses so far. -/
-def message (presses : Nat) : String := "Lean " ++ decimal presses
+def goHome (s : State) : State :=
+  { s with note := "" }.ask .home "balance" ("[\"" ++ myText s ++ "\",{\"commitment\":\"confirmed\"}]")
 
-/-- The published example key of RFC 8032, known to everyone. Not a wallet: never send it money. -/
-def exampleSeed : ByteArray :=
-  Hex.decode "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+def amounts : Array UInt64 :=
+  #[1000000, 2000000, 5000000, 10000000, 20000000, 50000000, 100000000, 200000000, 500000000, 1000000000]
 
-/-- What a button does to the screen. 2 is LEFT, 3 is RIGHT, 4 is SELECT. -/
-def act (v : View) (key : UInt32) (presses : Nat) : View :=
-  if key == 2 then { v with page := v.page.prev }
-  else if key == 3 then { v with page := v.page.next }
-  else if key == 4 then
-    match v.page, v.work with
-    | .sign, .busy .. => v
-    | .sign, _ =>
-      let msg := message presses
-      { v with work := .busy msg (Signing.Job.start exampleSeed msg.toUTF8) }
-    | _, _ => { v with page := .hash, hash := "SHA-256 of \"" ++ message presses ++ "\"\n\n" ++ (sha256 (message presses).toUTF8).hex }
-  else v
+/-- The network's fee for one signature, and the least a wallet may keep unless it is emptied. -/
+def fee : UInt64 := 5000
+def least : UInt64 := 890880
+
+/-- Why this can't be paid, or "" when it can as far as the badge knows. -/
+def cannotPay (s : State) (l : UInt64) : String :=
+  match s.balance with
+  | none => ""
+  | some b =>
+    if b < l + fee then "Not enough SOL in the badge"
+    else if b - l - fee != 0 && b - l - fee < least then "Leave 0.0009 SOL in the badge"
+    else ""
+
+def quote (t : String) : String := "\"" ++ t ++ "\""
+
+def statusParams (sig : String) : String := "[[" ++ quote sig ++ "]]"
 
 inductive Event where
-  | press (key : UInt32)
+  | key (k : UInt32)
+  | typed (t : ByteArray)
+  | cancelled
+  | reply (seq : Nat) (ok : Bool) (t : ByteArray)
   | work
 
-/-- One step of signing, when there is any to do. -/
-def advance (v : View) : View :=
-  match v.work with
-  | .busy msg job =>
+/-- 0 UP, 1 DOWN, 2 LEFT, 3 RIGHT, 4 SELECT, 5 CANCEL. -/
+def press (s : State) (k : UInt32) : State :=
+  match s.screen with
+  | .home =>
+    if k == 4 then s.ask .typing "input" "" else if k == 3 then s.go .receive
+    else if k == 2 then s.go .about else if k == 0 then goHome s else s
+  | .receive => if k == 5 || k == 2 || k == 4 then goHome s else if k == 3 then s.go .about else s
+  | .about => if k == 5 || k == 3 || k == 4 then goHome s else if k == 2 then s.go .receive else s
+  | .amount p i =>
+    let i := if k == 0 && i + 1 < amounts.size then i + 1 else if k == 1 then i - 1 else i
+    if k == 5 then goHome s
+    else if k == 4 then
+      let l := amounts[i]!
+      let why := cannotPay s l
+      if why.isEmpty then { s with note := "" }.go (.confirm { p with lamports := l } i) else { s with note := why }
+    else { s with note := "", screen := .amount { p with lamports := amounts[i]! } i }
+  | .confirm p i =>
+    if k == 5 then s.go (.amount p i)
+    else if k == 4 then s.ask (.hashing p) "blockhash" "[{\"commitment\":\"confirmed\"}]"
+    else s
+  | .hashing _ | .signing .. | .finding .. | .asking .. | .checking .. => if k == 5 then goHome s else s
+  | .sent .. | .unsure .. | .failed .. => if k == 5 || k == 4 then goHome s else s
+  | _ => s
+
+def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
+  match s.screen with
+  | .home =>
+    if ok then
+      match number t with
+      | some b => { s with balance := some b, note := "" }
+      | none => { s with note := "Solana's answer made no sense" }
+    else { s with note := textOf t }
+  | .asking name =>
+    if !ok then s.go (.failed (textOf t))
+    else match ownerFrom (lines t) with
+      | .ok owner => s.go (.checking (textOf name ++ ".sns") owner)
+      | .error why => s.go (.failed why)
+  | .hashing p =>
+    if !ok then s.go (.failed (textOf t))
+    else match s.keys, unbase58 t with
+      | some k, some hash =>
+        match approve k.pk hash p with
+        | some msg => s.go (.signing p msg (.nonce msg k.a k.pref k.pk))
+        | none => s.go (.failed "The payment didn't match the screen")
+      | _, _ => s.go (.failed "Solana's answer made no sense")
+  | .sending p _ sig =>
+    -- "refused": the node checked it and said no, so nothing was sent. Any other trouble may hide a payment.
+    if !ok && t.size > 8 && Fast.slice t 0 8 == "refused ".toUTF8 then s.go (.failed (textOf (Fast.slice t 8 t.size)))
+    else s.ask (.waiting p sig 0) "status" (statusParams sig)
+  | .waiting p sig n =>
+    if ok && t == "ok".toUTF8 then s.go (.sent p sig)
+    else if ok && t == "failed".toUTF8 then s.go (.failed "Solana turned the payment down")
+    else if n >= 45 then s.go (.unsure p sig)
+    else s.ask (.waiting p sig (n + 1)) "status" (statusParams sig)
+  | _ => s
+
+def advance (s : State) : State :=
+  match s.screen with
+  | .opening job =>
     match job.step with
-    | .done pk sig => { v with work := .signed msg pk sig }
-    | job => { v with work := .busy msg job }
-  | _ => v
+    | .nonce _ a pref pk => goHome { s with keys := some ⟨a, pref, pk, base58 pk⟩ }
+    | job => { s with screen := .opening job }
+  | .finding name got now =>
+    match now.step with
+    | .more p => { s with screen := .finding name got p }
+    | .found b =>
+      let got := got.push b
+      match nextPlace got with
+      | some p => { s with screen := .finding name got p }
+      | none => s.ask (.asking name) "accounts" ("[[" ++ quote (base58 got[0]!) ++ "," ++ quote (base58 got[1]!) ++ ","
+          ++ quote (base58 got[2]!) ++ "," ++ quote (base58 got[3]!)
+          ++ "],{\"encoding\":\"base64\",\"commitment\":\"confirmed\",\"dataSlice\":{\"offset\":0,\"length\":96}}]")
+  | .checking name to =>
+    if !onCurve to then s.go (.failed "That isn't a person's wallet")
+    else match s.keys with
+      | some k =>
+        if to == k.pk then s.go (.failed "That is this badge's own wallet")
+        else { s with note := "" }.go (.amount ⟨name, to, base58 to, amounts[0]!⟩ 0)
+      | none => s
+  | .signing p msg job =>
+    match job.step with
+    | .done _ sig => { s with screen := .signed p ((Hex.decode "01") ++ sig ++ msg) sig }
+    | job => { s with screen := .signing p msg job }
+  | .signed p tx sig =>
+    s.ask (.sending p tx (base58 sig)) "send" ("[" ++ quote (base64 tx) ++ ",{\"encoding\":\"base64\",\"preflightCommitment\":\"confirmed\"}]")
+  | _ => s
 
 def step (s : State) : Event → State
-  | .press key => ⟨s.presses + 1, act s.view key (s.presses + 1)⟩
-  | .work => ⟨s.presses, advance s.view⟩
+  | .key k => press s k
+  | .typed t =>
+    match s.screen with
+    | .typing =>
+      match readTyped t with
+      | .address b => s.go (.checking "" b)
+      | .name bare => s.go (.finding bare (Array.mkEmpty 4) (nameAt bare zero32 root))
+      | .wrong why => s.go (.failed why)
+    | _ => s
+  | .cancelled => match s.screen with | .typing => goHome s | _ => s
+  | .reply seq ok t => if seq == s.seq then answer s ok t else s
+  | .work => advance s
 
-def Event.isPress : Event → Bool
-  | .press _ => true
-  | .work => false
+def busy (s : State) : Bool :=
+  match s.screen with
+  | .opening _ | .finding .. | .checking .. | .signing .. | .signed .. => true
+  | _ => false
 
-theorem run_counts (es : List Event) (s : State) :
-    (es.foldl step s).presses = s.presses + (es.filter Event.isPress).length := by
-  induction es generalizing s with
-  | nil => rfl
-  | cons e es ih =>
-    cases e with
-    | press k =>
-      show (es.foldl step (step s (.press k))).presses
-        = s.presses + (Event.press k :: es.filter Event.isPress).length
-      rw [ih]
-      simp only [step, List.length_cons]
-      omega
-    | work =>
-      show (es.foldl step (step s .work)).presses = s.presses + (es.filter Event.isPress).length
-      rw [ih]
-      rfl
+def twoLines (t : String) : String :=
+  let b := t.toUTF8
+  textOf (Fast.slice b 0 22) ++ "\n" ++ textOf (Fast.slice b 22 b.size)
 
-/-- Whatever is pressed, in whatever order, signing or not, the number on screen is the number of presses. -/
-theorem count_is_right (es : List Event) :
-    (es.foldl step start).presses = (es.filter Event.isPress).length := by
-  simpa [start] using run_counts es start
-
-#print axioms count_is_right
+def who (p : Pay) : String := if p.name.isEmpty then twoLines p.toText else p.name ++ "\n" ++ twoLines p.toText
 
 def title (s : State) : String :=
-  match s.view.page, s.view.work with
-  | .home, _ => "Lean is running"
-  | .hash, _ => "Hashed by Lean"
-  | .sign, .busy .. => "Lean is signing"
-  | .sign, _ => "Signed by Lean"
-  | .proof, _ => "Proved by Lean"
+  match s.screen with
+  | .opening _ => "Lean wallet"
+  | .home => match s.balance with | some b => sol b ++ " SOL" | none => "Lean wallet"
+  | .receive => "Top up this badge"
+  | .about => "Made with Lean"
+  | .typing => "Who to pay"
+  | .finding .. | .asking .. | .checking .. => "Looking them up"
+  | .amount p _ => sol p.lamports ++ " SOL"
+  | .confirm p _ => "Send " ++ sol p.lamports ++ " SOL?"
+  | .hashing _ | .signing .. | .signed .. => "Lean is signing"
+  | .sending .. | .waiting .. => "Sending"
+  | .sent p _ => "Sent " ++ sol p.lamports ++ " SOL"
+  | .unsure .. => "Not sure it arrived"
+  | .failed _ => "Nothing was sent"
 
 def body (s : State) : String :=
-  match s.view.page with
-  | .home => "Lean 4.36.0 on a Solana badge\n\nButton presses: " ++ decimal s.presses
-  | .hash =>
-    if s.view.hash.isEmpty then "Press SELECT and Lean works out\na SHA-256 hash, right here."
-    else s.view.hash
-  | .sign =>
-    match s.view.work with
-    | .none => "Press SELECT and Lean signs a\nmessage the way Solana does.\n\nExample key, no money in it."
-    | .busy msg job => "\"" ++ msg ++ "\"\n\n" ++ decimal job.percent ++ "%"
-    | .signed msg _ sig => "\"" ++ msg ++ "\"\n" ++ hexLines sig
-  | .proof => "Whatever you press, in any order,\nthis number is never wrong:\n\n" ++ decimal s.presses
+  match s.screen with
+  | .opening job => "Opening your wallet\n\n" ++ decimal (job.percent * 2) ++ "%"
+  | .home => (if s.note.isEmpty then "This badge's wallet" else s.note) ++ "\n\n" ++ twoLines (myText s)
+  | .receive => twoLines (myText s)
+  | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\n\nProved: it only signs bytes that say\nwhat the screen says."
+  | .typing => ""
+  | .finding name _ _ | .asking name => textOf name ++ ".sns"
+  | .checking name _ => name
+  | .amount p _ => "to\n" ++ who p ++ "\n" ++ s.note
+  | .confirm p _ => "to\n" ++ who p
+  | .hashing p => who p
+  | .signing p _ job => who p ++ "\n\n" ++ decimal ((job.percent - 50) * 2) ++ "%"
+  | .signed p .. | .sending p .. | .waiting p .. => who p
+  | .sent p _ => if p.name.isEmpty then twoLines p.toText else "to " ++ p.name
+  | .unsure .. => "Scan to check before\nsending again"
+  | .failed why => why
 
-/-- For the console: the message, the public key and the signature, once there is one. -/
-def report (s : State) : String :=
-  match s.view.work with
-  | .signed msg pk sig => msg ++ "\n" ++ hexLines pk ++ "\n" ++ hexLines sig
+def hint (s : State) : String :=
+  match s.screen with
+  | .home => "SELECT send   RIGHT top up   UP refresh"
+  | .receive | .about => "CANCEL back"
+  | .amount .. => "UP/DOWN amount   SELECT next   CANCEL back"
+  | .confirm .. => "SELECT send it   CANCEL back"
+  | .sent .. | .unsure .. | .failed .. => "SELECT done"
+  | .hashing _ | .signing .. | .finding .. | .asking .. | .checking .. => "CANCEL stop"
   | _ => ""
 
-@[export lean_badge_start] def startC (_ : Unit) : State := start
-@[export lean_badge_press] def pressC (s : State) (key : UInt32) : State := step s (.press key)
+def qr (s : State) : String :=
+  match s.screen with
+  | .receive => "solana:" ++ myText s
+  | .sent _ sig | .unsure _ sig => "https://solscan.io/tx/" ++ sig
+  | _ => ""
+
+@[export lean_badge_start] def startC (seed : ByteArray) : State := start seed
+@[export lean_badge_press] def pressC (s : State) (key : UInt32) : State := step s (.key key)
+@[export lean_badge_typed] def typedC (s : State) (t : ByteArray) : State := step s (.typed t)
+@[export lean_badge_cancelled] def cancelledC (s : State) : State := step s .cancelled
+@[export lean_badge_reply] def replyC (s : State) (seq ok : UInt32) (t : ByteArray) : State :=
+  step s (.reply seq.toNat (ok != 0) t)
 @[export lean_badge_work] def workC (s : State) : State := step s .work
-@[export lean_badge_busy] def busyC (s : State) : Bool := s.view.work matches .busy ..
+@[export lean_badge_busy] def busyC (s : State) : Bool := busy s
+@[export lean_badge_is_home] def homeC (s : State) : Bool := match s.screen with | .home | .opening _ => true | _ => false
+@[export lean_badge_seq] def seqC (s : State) : UInt32 := s.seq.toUInt32
+@[export lean_badge_kind] def kindC (s : State) : String := s.kind
+@[export lean_badge_params] def paramsC (s : State) : String := s.params
+@[export lean_badge_tx] def txC (s : State) : ByteArray :=
+  match s.screen with | .sending _ tx _ => tx | _ => ByteArray.emptyWithCapacity 0
 @[export lean_badge_title] def titleC (s : State) : String := title s
 @[export lean_badge_body] def bodyC (s : State) : String := body s
-@[export lean_badge_report] def reportC (s : State) : String := report s
-@[export lean_badge_selftest] def selftestC (_ : Unit) : String := (sha256 "abc".toUTF8).hex
+@[export lean_badge_hint] def hintC (s : State) : String := hint s
+@[export lean_badge_qr] def qrC (s : State) : String := qr s
 
 end Badge

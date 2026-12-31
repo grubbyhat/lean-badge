@@ -14,7 +14,8 @@ one() { lean -R lean -o "out/olean/$1.olean" -c "out/app/$(echo "$1" | tr A-Z a-
 one Fast
 one Hex & h=$!; one Sha512 & s=$!
 wait $h; wait $s
-one Ed25519; one Signing; one Badge
+one Sha256 & t=$!
+one Ed25519; one Signing; wait $t; one Wallet; one Badge
 inc="$(lean --print-prefix)/include/lean"
 cp "$inc/lean.h" "$inc/version.h" out/app/lean/
 cp -r out/app out/checked
