@@ -285,7 +285,7 @@ lean_object *lean_string_to_utf8(lean_object *s)
 #define BIGCMP(name) bool name(lean_object *a, lean_object *b) { (void)a; (void)b; BIG; }
 BIG2(lean_nat_big_add) BIG2(lean_nat_big_sub) BIG2(lean_nat_big_mul) BIG2(lean_nat_big_div)
 BIG2(lean_nat_big_mod) BIG2(lean_nat_big_land) BIG2(lean_nat_big_lor) BIG2(lean_nat_big_xor)
-BIG2(lean_nat_big_div_exact)
+BIG2(lean_nat_big_div_exact) BIG2(lean_nat_big_shiftr)
 BIGCMP(lean_nat_big_eq) BIGCMP(lean_nat_big_le) BIGCMP(lean_nat_big_lt)
 lean_object *lean_nat_big_succ(lean_object *a) { (void)a; BIG; }
 lean_object *lean_nat_overflow_mul(size_t a, size_t b) { (void)a; (void)b; BIG; }

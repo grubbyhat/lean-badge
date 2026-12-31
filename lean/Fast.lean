@@ -21,4 +21,11 @@ def push32 (b : ByteArray) (v : UInt64) : ByteArray := push16 (push16 b v) (v >>
 /-- Appends `v`, eight bytes. -/
 def push64 (b : ByteArray) (v : UInt64) : ByteArray := push32 (push32 b v) (v >>> 32)
 
+/-- Bytes `b` up to `e` of `a`. (Ours: `ByteArray.extract` lives in a part of
+Lean's library that is not on the badge.) -/
+def slice (a : ByteArray) (b e : Nat) : ByteArray :=
+  a.copySlice b (ByteArray.emptyWithCapacity (e - b)) 0 (e - b)
+
+#guard slice "abcdef".toUTF8 2 4 == "cd".toUTF8 && slice "abc".toUTF8 1 9 == "bc".toUTF8
+
 end Fast

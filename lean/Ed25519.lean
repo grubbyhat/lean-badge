@@ -507,7 +507,7 @@ def scMulAdd (a b c : ByteArray) : ByteArray := Id.run do
       carry := v >>> 8
     return scReduce out
   else
-    return ByteArray.empty
+    return ByteArray.emptyWithCapacity 0
 
 -- ---------------------------------------------------------------- signatures
 
@@ -515,8 +515,8 @@ def scMulAdd (a b c : ByteArray) : ByteArray := Id.run do
 def verify (pk sig msg : ByteArray) : Bool := Id.run do
   if pk.size != 32 || sig.size != 64 then
     return false
-  let rBytes := sig.extract 0 32
-  let sBytes := sig.extract 32 64
+  let rBytes := Fast.slice sig 0 32
+  let sBytes := Fast.slice sig 32 64
   if !(scIsCanonical sBytes) then
     return false
   match Point.decode pk with
@@ -538,7 +538,7 @@ def expandSeed (seed : ByteArray) : ByteArray × ByteArray :=
   -- the first half, its lowest three bits cleared and its top two bits set to 01
   let a := words (Fast.le64 h 0 &&& 0xFFFFFFFFFFFFFFF8) (Fast.le64 h 8) (Fast.le64 h 16)
     ((Fast.le64 h 24 &&& 0x7FFFFFFFFFFFFFFF) ||| 0x4000000000000000)
-  (a, h.extract 32 64)
+  (a, Fast.slice h 32 64)
 
 /-- The 32-byte public key for a 32-byte seed. -/
 def publicKey (seed : ByteArray) : ByteArray :=

@@ -1,5 +1,7 @@
 -- From github.com/Lean-Client/lean-Solana-client a297033bc1a6949b473c321db2f0f8731a16ad79
 -- (MIT, LICENSE-lean-client), cut down to what signing on the badge needs.
+import Fast
+
 /-!
 # SHA-512 (FIPS 180-4)
 
@@ -111,7 +113,7 @@ def hash (data : ByteArray) : ByteArray := Id.run do
     have : b < full := hb.upper
     h := compress h data (b * 128) (by omega)
   -- final block(s): remaining bytes, 0x80, zero padding, 128-bit big-endian bit length
-  let mut tail := data.extract (full * 128) n
+  let mut tail := Fast.slice data (full * 128) n
   tail := tail.push 0x80
   while tail.size % 128 != 112 do
     tail := tail.push 0
