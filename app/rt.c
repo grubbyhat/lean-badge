@@ -264,3 +264,10 @@ size_t lean_usize_of_big_nat(lean_object *a) { (void)a; BIG; }
 // The app uses nothing from Lean's library that needs setting up first.
 void lean_initialize_runtime_module(void) {}
 lean_object *initialize_Init(uint8_t builtin) { (void)builtin; return lean_io_result_mk_ok(lean_box(0)); }
+
+// Lean's own internal checks: on in the checked build, compiled out otherwise.
+void lean_notify_assert(const char *file, int line, const char *what)
+{
+    printf("lean: check failed at %s:%d: %s\n", file, line, what);
+    stop("a check failed");
+}

@@ -14,14 +14,19 @@ jobs:
       - name: Get Lean and the badge tools
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
-          echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst" | sha256sum -c
-          mkdir lean && tar --zstd -xf lean.tar.zst -C lean --strip-components=1
+          (
+            curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+            echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst" | sha256sum -c
+            mkdir lean && tar --zstd -xf lean.tar.zst -C lean --strip-components=1
+          ) & lean=$!
+          (
+            git init -q sos && cd sos
+            git fetch -q --depth 1 https://github.com/solana-foundation/solana-os f18d4d7335ccc492a538d7632f102a8a9345869b
+            git checkout -q FETCH_HEAD
+            sh tools/cc/fetch.sh
+          ) & sos=$!
+          wait $lean; wait $sos
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
-          git init -q sos && cd sos
-          git fetch -q --depth 1 https://github.com/solana-foundation/solana-os f18d4d7335ccc492a538d7632f102a8a9345869b
-          git checkout -q FETCH_HEAD
-          sh tools/cc/fetch.sh
       - name: Build
         run: bash build.sh "$RUNNER_TEMP/sos"
       - name: Test on the fake badge
