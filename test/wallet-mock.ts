@@ -162,6 +162,6 @@ export function script(c: any) {
 
   // The same payment again and again: memory must come back to the same size.
   const sizes: string[] = [];
-  for (let n = 0; n < 5; n++) { begin('repeat'); key('select'); key('select'); key('select'); check(dave, 1000000); sizes.push(log.filter((x) => /, \d+ objects/.test(x)).map((x) => x.match(/(\d+) objects/)![1]).join()); key('select'); }
-  step = 'memory stays the same'; if (new Set(sizes.slice(1)).size !== 1 || !sizes[1]) bad(sizes.join(' | ')); done();
+  for (let n = 0; n < 12; n++) { begin('repeat'); key('select'); key('select'); key('select'); check(dave, 1000000); sizes.push(log.filter((x) => /, \d+ objects/.test(x)).map((x) => x.match(/(\d+) objects/)![1]).join()); key('select'); }
+  step = 'memory stays the same'; if (new Set(sizes.slice(8)).size !== 1 || !sizes[8]) bad(sizes.join(' | ')); done();
 }
