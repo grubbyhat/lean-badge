@@ -225,6 +225,13 @@ def hexLines (b : ByteArray) : String := Id.run do
     s := (s.push (digit (x / 16))).push (digit (x % 16))
   return s
 
+/-! A saved list comes back the same, a line at a time. -/
+#guard
+  let tx (n : Nat) := Fast.slice ((List.range 5).foldl (fun b i => b ++ Sha512.hash (decimal (10 * n + i)).toUTF8) (Hex.decode "")) 0 284
+  let l := (List.range 8).toArray.map fun n => Entry.make (if n % 2 == 0 then "" else "n" ++ decimal n) (tx n)
+  let s := (List.range 9).foldl (fun s _ => s.unpack) (start Wallet.zero32 (writeEntries l).toUTF8)
+  s.sent.size == 8 && writeEntries s.sent == writeEntries l && s.saved.size == 0
+
 /-! The programs are the ones that were built, and do on this machine what they were written to do. -/
 def finish (m : Svm.Machine) : Svm.Machine := Id.run do
   let mut m := m
@@ -232,9 +239,9 @@ def finish (m : Svm.Machine) : Svm.Machine := Id.run do
     m := m.step
   return m
 
-#guard (sha256 Svm.counterCode).bytes == Hex.decode "880c1a2709a11baea7d8497ccf312760aa06cc7a7e4d5b8e4bb7abcbbb2e3660"
-#guard (sha256 Svm.vaultCode).bytes == Hex.decode "326470060b6bcb719e7378b5f3f6acb0f0219522ca64ebc7267b74e6f690e961"
-#guard (sha256 Svm.vaultText).bytes == Hex.decode "7cacbf41d6c64ca01b43cb58c0961854150db96fe5882a5eb90fe1cf66431aa2"
+#guard (sha256 (Svm.counterCode ())).bytes == Hex.decode "880c1a2709a11baea7d8497ccf312760aa06cc7a7e4d5b8e4bb7abcbbb2e3660"
+#guard (sha256 (Svm.vaultCode ())).bytes == Hex.decode "326470060b6bcb719e7378b5f3f6acb0f0219522ca64ebc7267b74e6f690e961"
+#guard (sha256 (Svm.vaultText ())).bytes == Hex.decode "7cacbf41d6c64ca01b43cb58c0961854150db96fe5882a5eb90fe1cf66431aa2"
 #guard (List.range 50).all fun n => let m := finish (Svm.counter n.toUInt64); m.stopped == some 0 && m.counted == n.toUInt64 + 1
 #guard let m := finish (Svm.counter 0xffffffffffffffff); m.stopped == some 0x1800000000 && m.counted == 0xffffffffffffffff
 #guard let m := finish (Svm.vault Wallet.records 5 1 2); m.stopped == some 0 && m.inside == 3 && m.outside == 3 && m.log == "lean-svm: vault transfer ok"

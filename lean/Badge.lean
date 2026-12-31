@@ -18,6 +18,16 @@ structure Keys where
 structure Entry where
   name : String
   tx : ByteArray
+  /-- The payee as the list shows it, and the line it is saved as: worked out once, as the badge
+  allows only so much work at a time. -/
+  label : String
+  line : String
+
+def Entry.make (name : String) (tx : ByteArray) : Entry :=
+  ⟨name, tx, if name.isEmpty then textOf (Fast.slice (base58 (Fast.slice tx 101 133)).toUTF8 0 16) ++ "..." else name,
+    name ++ "\t" ++ base64 tx ++ "\n"⟩
+
+def Entry.amount (e : Entry) : String := sol (Fast.le64 e.tx 239) ++ " SOL to " ++ e.label
 
 inductive Screen where
   | opening (job : Signing.Job)
@@ -55,6 +65,8 @@ structure State where
   seq : Nat
   sent : Array Entry
   last : ByteArray
+  /-- What is left to read of the saved list. -/
+  saved : ByteArray
 
 def tab : UInt8 := 9
 
@@ -67,13 +79,13 @@ def readEntries (t : ByteArray) : Array Entry := Id.run do
       if line.get! i == tab then at_ := i
     if at_ < line.size then
       let tx := unbase64 (Fast.slice line (at_ + 1) line.size)
-      if tx.size == 284 then out := out.push ⟨textOf (Fast.slice line 0 at_), tx⟩
+      if tx.size == 284 then out := out.push (.make (textOf (Fast.slice line 0 at_)) tx)
   return out
 
 def writeEntries (a : Array Entry) : String := Id.run do
   let mut s := ""
   for e in a do
-    s := s ++ e.name ++ "\t" ++ base64 e.tx ++ "\n"
+    s := s ++ e.line
   return s
 
 /-- The newest first, and the last eight kept. -/
@@ -88,7 +100,19 @@ def Entry.pay (e : Entry) : Pay :=
   ⟨e.name, to, base58 to, Fast.le64 e.tx 239⟩
 
 def start (seed saved : ByteArray) : State :=
-  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0, readEntries saved, ByteArray.emptyWithCapacity 0⟩
+  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0, Array.mkEmpty 8, ByteArray.emptyWithCapacity 0, saved⟩
+
+/-- Reads one more line of the saved list. -/
+def State.unpack (s : State) : State := Id.run do
+  if s.saved.size == 0 then return s
+  let mut at_ := s.saved.size
+  for i in [0:s.saved.size] do
+    if s.saved.get! i == 10 then
+      at_ := i
+      break
+  return { s with
+    sent := s.sent ++ readEntries (Fast.slice s.saved 0 at_)
+    saved := Fast.slice s.saved (at_ + 1) s.saved.size }
 
 def State.go (s : State) (screen : Screen) : State := { s with screen, kind := "", params := "", seq := s.seq + 1 }
 def State.ask (s : State) (screen : Screen) (kind params : String) : State :=
@@ -225,7 +249,7 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
     else s.ask (.waiting p sig 0) "status" (statusParams sig)
   | .waiting p sig n =>
     if ok && t == "ok".toUTF8 then
-      let sent := remember s.sent ⟨p.name, s.last⟩
+      let sent := remember s.sent (.make p.name s.last)
       { s with sent }.ask (.sent p sig) "save" (writeEntries sent)
     else if ok && t == "failed".toUTF8 then s.go (.failed "Solana turned the payment down")
     else if n >= 45 then s.go (.unsure p sig)
@@ -235,6 +259,7 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
 def advance (s : State) : State :=
   match s.screen with
   | .opening job =>
+    let s := s.unpack
     match job.step with
     | .nonce _ a pref pk => goHome { s with keys := some ⟨a, pref, pk, base58 pk⟩ }
     | job => { s with screen := .opening job }
@@ -396,7 +421,7 @@ def body (s : State) : String :=
   | .history _ => if s.sent.isEmpty then "Nothing sent yet" else Id.run do
       let mut t := ""
       for e in s.sent do
-        t := t ++ sol e.pay.lamports ++ " SOL to " ++ payee e.pay ++ "\n"
+        t := t ++ e.amount ++ "\n"
       return t
   | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\n\nSolana programs written in Lean,\nbuilt with lean-svm and run on this\nbadge by Lean. Pretend SOL."
   | .program v m _ =>
@@ -404,7 +429,7 @@ def body (s : State) : String :=
     | some 0 => decimal m.units ++ " compute units"
     | some why => if why == 0x600000000 then "Not enough inside" else if why == 0x1800000000 then "The number got too big" else "Error " ++ Svm.dec (why >>> 32)
     | none => if m.fault.isEmpty then Svm.doing v m.pc else m.fault
-  | .replay e .. => sol e.pay.lamports ++ " SOL to " ++ payee e.pay
+  | .replay e .. => e.amount
   | .typing | .typingAmount _ => ""
   | .finding name _ _ _ | .asking name => textOf name ++ ".sns"
   | .checking name _ _ => name

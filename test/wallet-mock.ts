@@ -47,6 +47,7 @@ export function install(c: any) {
   c.api['storage.get'] = c.fn((a: any) => [store.get(c.str(a[0])) ?? c.NIL]);
   c.api['storage.set'] = c.fn((a: any) => (store.set(c.str(a[0]), a[1]), []));
   if (!FRESH) store.set('wallet', c.s(seed.toString('hex')));
+  if (!FRESH) store.set('sent', c.s(['kept.sns', ''].map((n, i) => { const t = Buffer.alloc(284, i + 1); t.writeBigUInt64LE(3000000n, 239); return n + '\t' + t.toString('base64') + '\n'; }).join('')));
   for (const n of ['led.set', 'led.hex']) { const real = c.api[n]; if (real) c.api[n] = c.fn((a: any) => (leds.set(JSON.stringify(c.v2js(a[0])), a.slice(1).map((x: any) => c.v2js(x)).join()), real.js(a))); }
   c.api['ui.input'] = c.fn((a: any) => (c.later(a[2], [c.str(a[0]).startsWith('Amount') ? typedAmount : typed], 'input'), []));
   c.api['crypto.verify'] = c.fn((a: any) => {
@@ -101,7 +102,7 @@ export function script(c: any) {
   done();
   if (FRESH) return;
 
-  begin('nothing sent yet'); key('down'); key('select'); want('Nothing sent yet'); key('select'); key('back'); key('up'); done();
+  begin('payments from before'); key('down'); key('select'); want('0.003 SOL to kept.sns', '0.003 SOL to ' + enc58(Buffer.alloc(32, 2)).slice(0, 16) + '...'); key('back'); key('up'); done();
   begin('own address as a QR code'); key('down'); key('down'); key('down'); key('select'); want('solana:' + enc58(pubOf(seed)), enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22)); key('back'); key('up'); key('up'); key('up'); done();
 
   begin('run the counter'); key('down'); key('down'); key('select'); want('Counter: add one'); key('select'); settle(); settle();
