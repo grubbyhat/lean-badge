@@ -145,6 +145,33 @@ def number (t : ByteArray) : Option UInt64 := Id.run do
 #guard sol 1500000 == "0.0015" && sol 1000000000 == "1" && sol 0 == "0" && sol 1 == "0.000000001"
 #guard number "5000000000".toUTF8 == some 5000000000 && number "5x".toUTF8 == none
 
+/-- A typed amount of SOL, "0.05" or "2", exactly: at most nine decimals, and more than nothing. -/
+def readSol (t : ByteArray) : Option UInt64 := Id.run do
+  if t.size == 0 || t.size > 19 then return none
+  let mut n : UInt64 := 0
+  let mut digits := 0
+  let mut decimals := 0
+  let mut dot := false
+  for i in [0:t.size] do
+    let c := t.get! i
+    if c == 46 then
+      if dot then return none
+      dot := true
+    else
+      if c < 48 || c > 57 then return none
+      n := n * 10 + (c - 48).toUInt64
+      digits := digits + 1
+      if dot then decimals := decimals + 1
+  if digits == 0 || decimals > 9 || digits - decimals > 9 then return none
+  for _ in [0:9 - decimals] do
+    n := n * 10
+  if n == 0 then return none
+  return some n
+
+#guard readSol "0.05".toUTF8 == some 50000000 && readSol ".5".toUTF8 == some 500000000 && readSol "2".toUTF8 == some 2000000000
+#guard readSol "0.000000001".toUTF8 == some 1 && readSol "999999999.999999999".toUTF8 == some 999999999999999999
+#guard ["", ".", "0", "0.0", "1.2.3", "1,5", "-1", "0.0000000001", "1000000000", "1e3", " 1"].all fun t => readSol t.toUTF8 == none
+
 /-! ## The payment -/
 
 structure Pay where

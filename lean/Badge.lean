@@ -22,8 +22,9 @@ inductive Screen where
   | finding (name : ByteArray) (got : Array ByteArray) (texts : Array String) (now : Pda)
   | asking (name : ByteArray)
   | checking (name : String) (to : ByteArray) (c : Check)
-  | amount (p : Pay) (i : Nat)
-  | confirm (p : Pay) (i : Nat)
+  | amount (p : Pay)
+  | typingAmount (p : Pay)
+  | confirm (p : Pay)
   | hashing (p : Pay)
   | signing (p : Pay) (msg : ByteArray) (job : Signing.Job)
   | signed (p : Pay) (tx sig : ByteArray)
@@ -59,6 +60,18 @@ def goHome (s : State) : State :=
 def amounts : Array UInt64 :=
   #[1000000, 2000000, 5000000, 10000000, 20000000, 50000000, 100000000, 200000000, 500000000, 1000000000]
 
+/-- The next ready amount above or below this one. -/
+def above (l : UInt64) : UInt64 := Id.run do
+  for a in amounts do
+    if a > l then return a
+  return l
+
+def below (l : UInt64) : UInt64 := Id.run do
+  let mut r := l
+  for a in amounts do
+    if a < l then r := a
+  return r
+
 /-- The network's fee for one signature, and the least a wallet may keep unless it is emptied. -/
 def fee : UInt64 := 5000
 def least : UInt64 := 890880
@@ -91,16 +104,17 @@ def press (s : State) (k : UInt32) : State :=
     else if k == 2 then s.go .about else if k == 0 then goHome s else s
   | .receive => if k == 5 || k == 2 || k == 4 then goHome s else if k == 3 then s.go .about else s
   | .about => if k == 5 || k == 3 || k == 4 then goHome s else if k == 2 then s.go .receive else s
-  | .amount p i =>
-    let i := if k == 0 && i + 1 < amounts.size then i + 1 else if k == 1 then i - 1 else i
+  | .amount p =>
     if k == 5 then goHome s
     else if k == 4 then
-      let l := amounts[i]!
-      let why := cannotPay s l
-      if why.isEmpty then { s with note := "" }.go (.confirm { p with lamports := l } i) else { s with note := why }
-    else { s with note := "", screen := .amount { p with lamports := amounts[i]! } i }
-  | .confirm p i =>
-    if k == 5 then s.go (.amount p i)
+      let why := cannotPay s p.lamports
+      if why.isEmpty then { s with note := "" }.go (.confirm p) else { s with note := why }
+    else if k == 3 then { s with note := "" }.ask (.typingAmount p) "amount" ""
+    else if k == 0 then { s with note := "", screen := .amount { p with lamports := above p.lamports } }
+    else if k == 1 then { s with note := "", screen := .amount { p with lamports := below p.lamports } }
+    else s
+  | .confirm p =>
+    if k == 5 then s.go (.amount p)
     else if k == 4 then s.ask (.hashing p) "blockhash" "[{\"commitment\":\"confirmed\"}]"
     else s
   | .hashing _ | .signing .. | .finding .. | .asking .. | .checking .. => if k == 5 then goHome s else s
@@ -161,7 +175,7 @@ def advance (s : State) : State :=
     else match s.keys with
       | some k =>
         if to == k.pk then s.go (.failed "That is this badge's own wallet")
-        else { s with note := "" }.go (.amount ⟨name, to, base58 to, amounts[0]!⟩ 0)
+        else { s with note := "" }.go (.amount ⟨name, to, base58 to, amounts[0]!⟩)
       | none => s
   | .checking name to c => { s with screen := .checking name to c.step }
   | .signing p msg job =>
@@ -181,8 +195,12 @@ def step (s : State) : Event → State
       | .address b => s.go (.checking "" b (.start b))
       | .name bare => s.go (.finding bare (Array.mkEmpty 4) (Array.mkEmpty 4) (nameAt bare zero32 root))
       | .wrong why => s.go (.failed why)
+    | .typingAmount p =>
+      match readSol t with
+      | some l => s.go (.amount { p with lamports := l })
+      | none => { s with note := "That isn't an amount" }.go (.amount p)
     | _ => s
-  | .cancelled => match s.screen with | .typing => goHome s | _ => s
+  | .cancelled => match s.screen with | .typing => goHome s | .typingAmount p => s.go (.amount p) | _ => s
   | .reply seq ok t => if seq == s.seq then answer s ok t else s
   | .work => advance s
 
@@ -231,7 +249,7 @@ def traceAt (s : State) : UInt32 :=
   | .sending .. | .waiting .. => 8
   | _ => 0
 
-/-- 0 plain, 1 the logo being drawn, 2 home, 3 the trace. -/
+/-- 0 plain, 1 the opening, 2 home, 3 the trace. -/
 def layout (s : State) : UInt32 :=
   match s.screen with
   | .opening _ => 1
@@ -257,10 +275,11 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .about => "Made with Lean"
   | .typing => "Who to pay"
+  | .typingAmount _ => "How much"
   | .finding .. | .asking .. => "Finding wallet"
   | .checking .. => "Checking wallet"
-  | .amount p _ => sol p.lamports ++ " SOL"
-  | .confirm p _ => "Send " ++ sol p.lamports ++ " SOL?"
+  | .amount p => sol p.lamports ++ " SOL"
+  | .confirm p => "Send " ++ sol p.lamports ++ " SOL?"
   | .hashing _ | .signing .. => "Lean is signing"
   | .signed .. => "Signed by Lean"
   | .sending .. | .waiting .. => "Signed by Lean"
@@ -274,11 +293,11 @@ def body (s : State) : String :=
   | .home => (if s.note.isEmpty then "on this badge" else s.note) ++ "\n" ++ twoLines (myText s)
   | .receive => twoLines (myText s)
   | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\nProved: it only signs bytes that\nsay what the screen says."
-  | .typing => ""
+  | .typing | .typingAmount _ => ""
   | .finding name _ _ _ | .asking name => textOf name ++ ".sns"
   | .checking name _ _ => name
-  | .amount p _ => "to\n" ++ who p ++ "\n" ++ s.note
-  | .confirm p _ => "to\n" ++ who p
+  | .amount p => "to\n" ++ who p ++ "\n" ++ s.note
+  | .confirm p => "to\n" ++ who p
   | .hashing p | .signing p .. | .signed p .. | .sending p .. | .waiting p .. => sol p.lamports ++ " SOL to " ++ payee p
   | .sent p _ => "to " ++ payee p ++ "\nsigned in Lean 4"
   | .unsure .. => "Scan to check before\nsending again"
@@ -288,7 +307,7 @@ def hint (s : State) : String :=
   match s.screen with
   | .home => "SELECT send   RIGHT top up   UP refresh"
   | .receive | .about => "CANCEL back"
-  | .amount .. => "UP/DOWN amount   SELECT next   CANCEL back"
+  | .amount .. => "UP/DOWN amount   RIGHT type it   SELECT next"
   | .confirm .. => "SELECT send it   CANCEL back"
   | .sent .. | .unsure .. | .failed .. => "SELECT done"
   | .hashing _ | .signing .. | .finding .. | .asking .. | .checking .. => "CANCEL stop"

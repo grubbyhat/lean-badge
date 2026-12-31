@@ -53,20 +53,13 @@ static obj bytes(const void *p, size_t n)
     return b;
 }
 
-// Lean's logo as strokes, in the order they are drawn (units of the original).
-static const short logo[14][4] = {
-    {5, 5, 5, 163}, {5, 163, 206, 163}, {206, 163, 206, 84}, {206, 84, 206, 6}, {206, 6, 106, 6},
-    {206, 84, 106, 84}, {206, 6, 243, 84}, {243, 84, 280, 163}, {280, 163, 317, 84}, {243, 84, 317, 84},
-    {317, 84, 353, 6}, {353, 6, 353, 163}, {353, 6, 481, 163}, {481, 163, 481, 5}};
-
-static void draw_logo(uint32_t upto, int div)
+// Solana's logo in Lean's blue, filled in row by row: three slanted bars, the
+// middle one slanted the other way. h is a bar's height.
+static void draw_logo(uint32_t rows, int h)
 {
-    for (; canvas_done < upto && canvas_done < 14; canvas_done++) {
-        const short *l = logo[canvas_done];
-        for (int k = 0; k < (div == 2 ? 9 : 4); k++) {
-            int n = div == 2 ? 3 : 2, dx = k % n, dy = k / n;
-            ui_canvas_line(canvas, l[0] / div + dx, l[1] / div + dy, l[2] / div + dx, l[3] / div + dy, BLUE);
-        }
+    for (; canvas_done < rows && canvas_done < (uint32_t)(3 * h); canvas_done++) {
+        int bar = (int)canvas_done / h, r = (int)canvas_done % h;
+        ui_canvas_rect(canvas, bar == 1 ? r : h - 1 - r, bar * (h + h / 2) + r, 5 * h, 1, BLUE);
     }
 }
 
@@ -100,10 +93,10 @@ static void build(uint32_t layout, const char *q)
     }
     canvas_done = 0;
     if (layout == OPENING) {
-        canvas = ui_canvas((UI_W - 246) / 2, 44, 246, 88, 1, 0);
+        canvas = ui_canvas((UI_W - 144) / 2, 36, 144, 96, 1, 0);
     } else if (layout == HOME) {
-        canvas = ui_canvas((UI_W - 124) / 2, 16, 124, 44, 1, 0);
-        draw_logo(14, 4);
+        canvas = ui_canvas((UI_W - 60) / 2, 18, 60, 40, 1, 0);
+        draw_logo(30, 10);
     } else if (layout == TRACE) {
         canvas = ui_canvas(216, 74, 88, 88, 1, 0);
         for (int i = 0; i < 64; i++) {
@@ -143,7 +136,7 @@ static void draw(void)
     ui_label_text(title_label, layout == OPENING ? "" : lean_string_cstr(title));
     set_lines(0, layout == TRACE ? 1 : nlines, lean_string_cstr(body));
     if (layout == OPENING) {
-        draw_logo(steps * 14 / 64, 2);
+        draw_logo(steps * 72 / 64, 24);
     } else if (layout == TRACE) {
         obj trace = ASK(lean_badge_trace);
         uint32_t at = ASK(lean_badge_trace_at);
@@ -290,6 +283,8 @@ static void next(void)
         lean_dec(k);
         if (!strcmp(kind, "input")) {
             ui_input(".sns name or address", 48, on_input, NULL);
+        } else if (!strcmp(kind, "amount")) {
+            ui_input("Amount in SOL", 19, on_input, NULL);
         } else if (!strcmp(kind, "balance")) {
             call("getBalance");
         } else if (!strcmp(kind, "accounts")) {

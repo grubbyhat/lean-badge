@@ -37,7 +37,7 @@ const FRESH = !!process.env.FRESH;
 let seed: Buffer = sha('a test wallet, never used');
 const dave = pubOf(sha('dave')), hash = sha('a recent block');
 const store = new Map<string, any>();
-let typed = '', chain: Record<string, Buffer> = {}, sent: string[] = [], asked: any[] = [], plan = { send: 'ok', status: 'confirmed', err: null as any, balance: '5000000000' as any };
+let typed = '', typedAmount = '', chain: Record<string, Buffer> = {}, sent: string[] = [], asked: any[] = [], plan = { send: 'ok', status: 'confirmed', err: null as any, balance: '5000000000' as any };
 let log: string[] = [];
 const leds = new Map<string, string>();
 const print = console.log;
@@ -48,7 +48,7 @@ export function install(c: any) {
   c.api['storage.set'] = c.fn((a: any) => (store.set(c.str(a[0]), a[1]), []));
   if (!FRESH) store.set('wallet', c.s(seed.toString('hex')));
   for (const n of ['led.set', 'led.hex']) { const real = c.api[n]; if (real) c.api[n] = c.fn((a: any) => (leds.set(JSON.stringify(c.v2js(a[0])), a.slice(1).map((x: any) => c.v2js(x)).join()), real.js(a))); }
-  c.api['ui.input'] = c.fn((a: any) => (c.later(a[2], [typed], 'input'), []));
+  c.api['ui.input'] = c.fn((a: any) => (c.later(a[2], [c.str(a[0]).startsWith('Amount') ? typedAmount : typed], 'input'), []));
   c.api['crypto.verify'] = c.fn((a: any) => {
     const [k, m, s] = a.map((x: any) => Buffer.from(x.v));
     const want = sign(null, m, keyOf(seed));
@@ -117,6 +117,13 @@ export function script(c: any) {
     if (leds.size !== 8 || new Set(leds.values()).size !== 1 || [...leds.values()][0] !== String(0x001a09)) bad('lights are not all green: ' + [...leds]); key('select'); done();
   }
   begin('pay an address'); typed = enc58(dave); key('select'); key('select'); key('select'); check(dave, 1000000); want('Sent 0.001 SOL'); key('select'); done();
+  for (const [text, lamports, shows] of [['0.0375', 37500000, '0.0375'], ['1.234567891', 1234567891, '1.234567891'], ['.002', 2000000, '0.002']] as const) {
+    begin('own amount ' + text); typed = enc58(dave); typedAmount = text; key('select'); key('right'); key('select'); want(`Send ${shows} SOL?`); none(); key('select');
+    check(dave, lamports); want(`Sent ${shows} SOL`); key('select'); done();
+  }
+  begin('amounts around an own one'); typedAmount = '0.03'; key('select'); key('right'); log = []; key('up'); want('0.05 SOL'); key('down'); key('down'); want('0.02 SOL', '0.01 SOL'); key('back'); none(); done();
+  begin('a wrong amount is refused'); typedAmount = '1.2.3'; key('select'); key('right'); want("That isn't an amount"); key('back'); none(); done();
+  begin('more than the badge has'); typedAmount = '6'; key('select'); key('right'); key('select'); want('Not enough SOL'); key('select'); none(); key('back'); done();
   begin('backing out sends nothing'); key('select'); key('select'); key('back'); key('back'); none(); done();
 
   const d = places('dave'), refuse = (what: string, text: string, why: string, ch: Record<string, Buffer>) => {

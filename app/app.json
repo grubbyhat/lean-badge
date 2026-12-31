@@ -1,7 +1,7 @@
 {
   "id": "lean",
   "name": "Lean",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "author": "@mobydih",
   "summary": "Send SOL to a .sns name. Every payment is built and signed in Lean 4.",
   "icon": "charge",
