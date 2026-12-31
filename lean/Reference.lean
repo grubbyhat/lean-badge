@@ -208,6 +208,39 @@ def hexLines (b : ByteArray) : String := Id.run do
     s := (s.push (digit (x / 16))).push (digit (x % 16))
   return s
 
+open Wallet in
+/-- The same, byte by byte. -/
+def slowBase58 (b : ByteArray) : String := Id.run do
+  let mut d := ByteArray.emptyWithCapacity 90 -- digits, least significant first
+  let mut zeros := 0
+  let mut leading := true
+  for i in [0:b.size] do
+    let mut carry := (b.get! i).toUInt32
+    if leading then
+      if carry == 0 then zeros := zeros + 1 else leading := false
+    for j in [0:d.size] do
+      let v := (d.get! j).toUInt32 * 256 + carry
+      d := d.set! j (v % 58).toUInt8
+      carry := v / 58
+    for _ in [0:2] do
+      if carry != 0 then
+        d := d.push (carry % 58).toUInt8
+        carry := carry / 58
+  let mut s := ""
+  for _ in [0:zeros] do
+    s := s.push '1'
+  for i in [0:d.size] do
+    s := s.push (byteChar (alphabet.get! (d.get! (d.size - 1 - i)).toNat))
+  return s
+
+#guard (List.range 100).all fun n =>
+  let h := Sha512.hash (decimal n).toUTF8
+  let a := Fast.slice h 0 32
+  let z := Hex.decode "0000000000" ++ Fast.slice h 0 27
+  Wallet.base58 h == slowBase58 h && Wallet.base58 a == slowBase58 a && Wallet.base58 z == slowBase58 z
+    && Wallet.unbase58 (Wallet.base58 a).toUTF8 == some a && Wallet.unbase58 (Wallet.base58 z).toUTF8 == some z
+#guard Wallet.base58 Wallet.zero32 == slowBase58 Wallet.zero32
+
 /-- The curve check made in steps gives the original's answer. -/
 def sameAnswer (b : ByteArray) : Bool :=
   match (Wallet.Check.start b).step.step.step.step.step with

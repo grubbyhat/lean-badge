@@ -20,27 +20,37 @@ def textOf (b : ByteArray) : String := Id.run do
 
 def alphabet : ByteArray := "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".toUTF8
 
+/-- 32 or 64 bytes as text: four bytes at a time, into digits of 58^5. -/
 def base58 (b : ByteArray) : String := Id.run do
-  let mut d := ByteArray.emptyWithCapacity 90 -- digits, least significant first
-  let mut zeros := 0
-  let mut leading := true
-  for i in [0:b.size] do
-    let mut carry := (b.get! i).toUInt32
-    if leading then
-      if carry == 0 then zeros := zeros + 1 else leading := false
+  let m : UInt64 := 656356768
+  let mut d : Array Nat := Array.mkEmpty 20 -- least significant first
+  for i in [0:b.size / 4] do
+    let mut carry : UInt64 := (Fast.byte b (4 * i) <<< 24) ||| (Fast.byte b (4 * i + 1) <<< 16)
+      ||| (Fast.byte b (4 * i + 2) <<< 8) ||| Fast.byte b (4 * i + 3)
     for j in [0:d.size] do
-      let v := (d.get! j).toUInt32 * 256 + carry
-      d := d.set! j (v % 58).toUInt8
-      carry := v / 58
+      let v := ((d[j]!).toUInt64 <<< 32) ||| carry
+      d := d.set! j (v % m).toNat
+      carry := v / m
     for _ in [0:2] do
       if carry != 0 then
-        d := d.push (carry % 58).toUInt8
-        carry := carry / 58
+        d := d.push (carry % m).toNat
+        carry := carry / m
   let mut s := ""
-  for _ in [0:zeros] do
-    s := s.push '1'
+  let mut leading := true
+  for i in [0:b.size] do
+    if leading then
+      if b.get! i == 0 then s := s.push '1' else leading := false
+  let mut started := false
   for i in [0:d.size] do
-    s := s.push (byteChar (alphabet.get! (d.get! (d.size - 1 - i)).toNat))
+    let mut rest := (d[d.size - 1 - i]!).toUInt32
+    let mut unit : UInt32 := 11316496
+    for _ in [0:5] do
+      let q := rest / unit
+      rest := rest % unit
+      unit := unit / 58
+      if started || q != 0 then
+        started := true
+        s := s.push (byteChar (alphabet.get! q.toNat))
   return s
 
 def digitOf (c : UInt8) : Nat := Id.run do

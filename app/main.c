@@ -284,7 +284,7 @@ int32_t on_key(int32_t key, int32_t repeat)
     return 1;
 }
 
-// Lean works in short steps; this gives it up to 120 ms of them, then lets the
+// Lean works in short steps; this gives it up to 50 ms of them, then lets the
 // badge breathe (one call may run 2,000,000 instructions, about 0.45 s).
 void on_tick(int32_t ms)
 {
@@ -296,7 +296,7 @@ void on_tick(int32_t ms)
     do {
         state = lean_badge_work(state);
         t = sys_millis();
-    } while (t - t0 < 120 && ASK(lean_badge_busy));
+    } while (t - t0 < 50 && ASK(lean_badge_busy));
     if (!ASK(lean_badge_busy) || ASK(lean_badge_seq) != asked) {
         printf("at %u ms, %u objects\n", (unsigned)t, (unsigned)rt_live_objects());
         next();

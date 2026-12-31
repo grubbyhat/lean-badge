@@ -19,7 +19,7 @@ inductive Screen where
   | receive
   | about
   | typing
-  | finding (name : ByteArray) (got : Array ByteArray) (now : Pda)
+  | finding (name : ByteArray) (got : Array ByteArray) (texts : Array String) (now : Pda)
   | asking (name : ByteArray)
   | checking (name : String) (to : ByteArray) (c : Check)
   | amount (p : Pay) (i : Nat)
@@ -145,15 +145,16 @@ def advance (s : State) : State :=
     match job.step with
     | .nonce _ a pref pk => goHome { s with keys := some ⟨a, pref, pk, base58 pk⟩ }
     | job => { s with screen := .opening job }
-  | .finding name got now =>
+  | .finding name got texts now =>
     match now.step with
-    | .more p => { s with screen := .finding name got p }
+    | .more p => { s with screen := .finding name got texts p }
     | .found b =>
       let got := got.push b
+      let texts := texts.push (base58 b)
       match nextPlace got with
-      | some p => { s with screen := .finding name got p }
-      | none => s.ask (.asking name) "accounts" ("[[" ++ quote (base58 got[0]!) ++ "," ++ quote (base58 got[1]!) ++ ","
-          ++ quote (base58 got[2]!) ++ "," ++ quote (base58 got[3]!)
+      | some p => { s with screen := .finding name got texts p }
+      | none => s.ask (.asking name) "accounts" ("[[" ++ quote texts[0]! ++ "," ++ quote texts[1]! ++ ","
+          ++ quote texts[2]! ++ "," ++ quote texts[3]!
           ++ "],{\"encoding\":\"base64\",\"commitment\":\"confirmed\",\"dataSlice\":{\"offset\":0,\"length\":96}}]")
   | .checking name to (.done yes) =>
     if !yes then s.go (.failed "That isn't a person's wallet")
@@ -178,7 +179,7 @@ def step (s : State) : Event → State
     | .typing =>
       match readTyped t with
       | .address b => s.go (.checking "" b (.start b))
-      | .name bare => s.go (.finding bare (Array.mkEmpty 4) (nameAt bare zero32 root))
+      | .name bare => s.go (.finding bare (Array.mkEmpty 4) (Array.mkEmpty 4) (nameAt bare zero32 root))
       | .wrong why => s.go (.failed why)
     | _ => s
   | .cancelled => match s.screen with | .typing => goHome s | _ => s
@@ -219,7 +220,7 @@ def body (s : State) : String :=
   | .receive => twoLines (myText s)
   | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\n\nProved: it only signs bytes that say\nwhat the screen says."
   | .typing => ""
-  | .finding name _ _ | .asking name => textOf name ++ ".sns"
+  | .finding name _ _ _ | .asking name => textOf name ++ ".sns"
   | .checking name _ _ => name
   | .amount p _ => "to\n" ++ who p ++ "\n" ++ s.note
   | .confirm p _ => "to\n" ++ who p
