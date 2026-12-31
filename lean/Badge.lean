@@ -110,8 +110,11 @@ def State.unpack (s : State) : State := Id.run do
     if s.saved.get! i == 10 then
       at_ := i
       break
+  let mut sent := s.sent
+  for e in readEntries (Fast.slice s.saved 0 at_) do
+    sent := sent.push e
   return { s with
-    sent := s.sent ++ readEntries (Fast.slice s.saved 0 at_)
+    sent
     saved := Fast.slice s.saved (at_ + 1) s.saved.size }
 
 def State.go (s : State) (screen : Screen) : State := { s with screen, kind := "", params := "", seq := s.seq + 1 }
