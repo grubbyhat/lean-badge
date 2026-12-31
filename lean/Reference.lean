@@ -208,4 +208,15 @@ def hexLines (b : ByteArray) : String := Id.run do
     s := (s.push (digit (x / 16))).push (digit (x % 16))
   return s
 
+/-- The curve check made in steps gives the original's answer. -/
+def sameAnswer (b : ByteArray) : Bool :=
+  match (Wallet.Check.start b).step.step.step.step.step with
+  | .done yes => yes == (Ed25519.Point.decode b).isSome
+  | _ => false
+
+#guard (List.range 200).all fun n => sameAnswer (sha256 (decimal n).toUTF8).bytes
+#guard sameAnswer Wallet.zero32 && sameAnswer Wallet.root && sameAnswer Wallet.names
+  && sameAnswer (Hex.decode "0100000000000000000000000000000000000000000000000000000000000000")
+  && sameAnswer (Hex.decode "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+
 end Badge

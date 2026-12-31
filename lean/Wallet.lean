@@ -189,23 +189,66 @@ def records : ByteArray := Hex.decode "1afd7e163c75fbeba9cea281c9142c0cc52e8cf8e
 
 def marker : ByteArray := "ProgramDerivedAddress".toUTF8
 
+/-- The numbers a curve check carries along, for y the 32 bytes: x^2 must be u / v. -/
+structure Ratio where
+  u : Fe
+  v : Fe
+  uv3 : Fe
+  t : Fe
+
+/-- `(Point.decode b).isSome` in five steps: nearly all of it is one power, t^(2^252 - 3), by the same chain
+as `Fe.pow22523`. The badge allows only so much work at a time. -/
+inductive Check where
+  | start (b : ByteArray)
+  | to100 (r : Ratio) (x50 : Fe)
+  | to150 (r : Ratio) (x50 x100 : Fe)
+  | to200 (r : Ratio) (x50 x100 half : Fe)
+  | last (r : Ratio) (x50 x200 : Fe)
+  | done (yes : Bool)
+
+def Check.step : Check → Check
+  | .start b =>
+    let yy := Fe.sq (Fe.fromBytes b)
+    let u := Fe.sub yy Fe.one
+    let v := Fe.add (Fe.mul d yy) Fe.one
+    let v3 := Fe.mul (Fe.sq v) v
+    let a := Fe.mul u (Fe.mul (Fe.sq v3) v)
+    let a2 := Fe.sq a
+    let a9 := Fe.mul a (Fe.sqn a2 2)
+    let a11 := Fe.mul a2 a9
+    let x5 := Fe.mul a9 (Fe.sq a11)
+    let x10 := Fe.mul (Fe.sqn x5 5) x5
+    let x20 := Fe.mul (Fe.sqn x10 10) x10
+    let x40 := Fe.mul (Fe.sqn x20 20) x20
+    .to100 ⟨u, v, Fe.mul u v3, a⟩ (Fe.mul (Fe.sqn x40 10) x10)
+  | .to100 r x50 => .to150 r x50 (Fe.mul (Fe.sqn x50 50) x50)
+  | .to150 r x50 x100 => .to200 r x50 x100 (Fe.sqn x100 50)
+  | .to200 r x50 x100 half => .last r x50 (Fe.mul (Fe.sqn half 50) x100)
+  | .last r x50 x200 =>
+    let x250 := Fe.mul (Fe.sqn x200 50) x50
+    let x := Fe.mul r.uv3 (Fe.mul (Fe.sqn x250 2) r.t)
+    let vxx := Fe.mul r.v (Fe.sq x)
+    .done (Fe.eq vxx r.u || Fe.eq vxx (Fe.neg r.u))
+  | .done yes => .done yes
+
 /-- Looking for a program's address: the first try, from 255 down, that is not a point on the curve. -/
 structure Pda where
   seeds : ByteArray
   program : ByteArray
   bump : Nat
-  hash : Option ByteArray
+  trying : Option (ByteArray × Check)
 
 inductive Tried where
   | more (p : Pda)
   | found (address : ByteArray)
 
-def onCurve (b : ByteArray) : Bool := (Point.decode b).isSome
-
 def Pda.step (p : Pda) : Tried :=
-  match p.hash with
-  | none => .more { p with hash := some (Badge.sha256 ((p.seeds.push p.bump.toUInt8) ++ p.program ++ marker)).bytes }
-  | some h => if onCurve h then .more { p with bump := p.bump - 1, hash := none } else .found h
+  match p.trying with
+  | none =>
+    let h := (Badge.sha256 ((p.seeds.push p.bump.toUInt8) ++ p.program ++ marker)).bytes
+    .more { p with trying := some (h, .start h) }
+  | some (h, .done yes) => if yes then .more { p with bump := p.bump - 1, trying := none } else .found h
+  | some (h, c) => .more { p with trying := some (h, c.step) }
 
 def nameSeeds (text cls parent : ByteArray) : ByteArray :=
   (Badge.sha256 ("SPL Name Service".toUTF8 ++ text)).bytes ++ cls ++ parent

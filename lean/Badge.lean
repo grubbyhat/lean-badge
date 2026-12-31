@@ -21,7 +21,7 @@ inductive Screen where
   | typing
   | finding (name : ByteArray) (got : Array ByteArray) (now : Pda)
   | asking (name : ByteArray)
-  | checking (name : String) (to : ByteArray)
+  | checking (name : String) (to : ByteArray) (c : Check)
   | amount (p : Pay) (i : Nat)
   | confirm (p : Pay) (i : Nat)
   | hashing (p : Pay)
@@ -118,7 +118,7 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
   | .asking name =>
     if !ok then s.go (.failed (textOf t))
     else match ownerFrom (lines t) with
-      | .ok owner => s.go (.checking (textOf name ++ ".sns") owner)
+      | .ok owner => s.go (.checking (textOf name ++ ".sns") owner (.start owner))
       | .error why => s.go (.failed why)
   | .hashing p =>
     if !ok then s.go (.failed (textOf t))
@@ -155,13 +155,14 @@ def advance (s : State) : State :=
       | none => s.ask (.asking name) "accounts" ("[[" ++ quote (base58 got[0]!) ++ "," ++ quote (base58 got[1]!) ++ ","
           ++ quote (base58 got[2]!) ++ "," ++ quote (base58 got[3]!)
           ++ "],{\"encoding\":\"base64\",\"commitment\":\"confirmed\",\"dataSlice\":{\"offset\":0,\"length\":96}}]")
-  | .checking name to =>
-    if !onCurve to then s.go (.failed "That isn't a person's wallet")
+  | .checking name to (.done yes) =>
+    if !yes then s.go (.failed "That isn't a person's wallet")
     else match s.keys with
       | some k =>
         if to == k.pk then s.go (.failed "That is this badge's own wallet")
         else { s with note := "" }.go (.amount ⟨name, to, base58 to, amounts[0]!⟩ 0)
       | none => s
+  | .checking name to c => { s with screen := .checking name to c.step }
   | .signing p msg job =>
     match job.step with
     | .done _ sig => { s with screen := .signed p ((Hex.decode "01") ++ sig ++ msg) sig }
@@ -176,7 +177,7 @@ def step (s : State) : Event → State
     match s.screen with
     | .typing =>
       match readTyped t with
-      | .address b => s.go (.checking "" b)
+      | .address b => s.go (.checking "" b (.start b))
       | .name bare => s.go (.finding bare (Array.mkEmpty 4) (nameAt bare zero32 root))
       | .wrong why => s.go (.failed why)
     | _ => s
@@ -219,7 +220,7 @@ def body (s : State) : String :=
   | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\n\nProved: it only signs bytes that say\nwhat the screen says."
   | .typing => ""
   | .finding name _ _ | .asking name => textOf name ++ ".sns"
-  | .checking name _ => name
+  | .checking name _ _ => name
   | .amount p _ => "to\n" ++ who p ++ "\n" ++ s.note
   | .confirm p _ => "to\n" ++ who p
   | .hashing p => who p
