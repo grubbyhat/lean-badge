@@ -22,6 +22,37 @@ def Chain.step (c : Chain) : Chain :=
     let n := nibble c.scalar j
     ⟨c.scalar, j, if n != 0 then Point.add r baseTable[n]! else r⟩
 
+/-- Four bytes at `o`, least significant first. -/
+def le32 (b : ByteArray) (o : Nat) : UInt64 :=
+  Fast.byte b o ||| (Fast.byte b (o + 1) <<< 8) ||| (Fast.byte b (o + 2) <<< 16) ||| (Fast.byte b (o + 3) <<< 24)
+
+/-- `a * b + c` for 32-byte numbers, as 64 bytes. By 32-bit digits: each sum is at most
+(2^32 - 1)^2 + 2 * (2^32 - 1) = 2^64 - 1, so nothing is lost. -/
+def mulAdd (a b c : ByteArray) : ByteArray := Id.run do
+  let mut w : Array UInt64 := Array.replicate 16 0
+  for i in [0:8] do
+    w := w.set! i (le32 c (4 * i))
+  for i in [0:8] do
+    let ai := le32 a (4 * i)
+    let mut carry : UInt64 := 0
+    for j in [0:8] do
+      let t := w[i + j]! + ai * le32 b (4 * j) + carry
+      w := w.set! (i + j) (t &&& 0xffffffff)
+      carry := t >>> 32
+    w := w.set! (i + 8) carry
+  let mut out := ByteArray.emptyWithCapacity 64
+  for i in [0:16] do
+    out := Fast.push32 out w[i]!
+  return out
+
+-- Against the byte-by-byte original, on the largest numbers and on mixed ones.
+#guard
+  let ones := Hex.decode "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  let x := Sha512.hash "x".toUTF8
+  let y := Sha512.hash "y".toUTF8
+  let all := [ones, Fast.slice x 0 32, Fast.slice x 32 64, Fast.slice y 0 32, Hex.decode "", Fast.slice y 32 64].filter (·.size == 32)
+  all.all fun a => all.all fun b => all.all fun c => scReduce (mulAdd a b c) == scMulAdd a b c
+
 /-- `Point.encode` in five steps: nearly all of it is one inversion, z^(2^255 - 21), by the same chain as
 `Fe.invert`. `x50` and `x100` are z to the 2^50 - 1 and 2^100 - 1. -/
 inductive Encoding where
@@ -60,7 +91,8 @@ inductive Job where
   | commit (msg a pk r : ByteArray) (c : Chain)
   | commitOut (msg a pk r : ByteArray) (e : Encoding)
   | challenge (msg a pk r rEnc : ByteArray)
-  | last (a pk r rEnc k : ByteArray)
+  | product (a pk r rEnc k : ByteArray)
+  | last (pk rEnc wide : ByteArray)
   | done (pk sig : ByteArray)
 
 def Job.start (seed msg : ByteArray) : Job :=
@@ -83,8 +115,9 @@ def Job.step : Job → Job
     match e.step with
     | .done rEnc => .challenge msg a pk r rEnc
     | e => .commitOut msg a pk r e
-  | .challenge msg a pk r rEnc => .last a pk r rEnc (scReduce (Sha512.hash (rEnc ++ pk ++ msg)))
-  | .last a pk r rEnc k => .done pk (rEnc ++ scMulAdd k a r)
+  | .challenge msg a pk r rEnc => .product a pk r rEnc (scReduce (Sha512.hash (rEnc ++ pk ++ msg)))
+  | .product a pk r rEnc k => .last pk rEnc (mulAdd k a r)
+  | .last pk rEnc wide => .done pk (rEnc ++ scReduce wide)
   | .done pk sig => .done pk sig
 
 def Job.working : Job → Bool
@@ -98,6 +131,7 @@ def Job.percent : Job → Nat
   | .commit _ _ _ _ c => 50 + (64 - c.left) * 45 / 64
   | .commitOut .. => 97
   | .challenge .. => 98
+  | .product .. => 99
   | .last .. => 99
   | .done _ _ => 100
 
