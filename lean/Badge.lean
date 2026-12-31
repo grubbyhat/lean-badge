@@ -1,3 +1,5 @@
+import Signing
+
 /-
 The app, in Lean. This file decides everything the badge shows and what each
 button does. `lean -c` turns it into C, which is built for the badge's chip.
@@ -112,82 +114,139 @@ def Words.hex (w : Words) : String :=
   "248d6a61d20638b8e5c026930c3e6039\na33ce45964ff2167f6ecedd419db06c1"
 #guard decimal 0 == "0" && decimal 1207 == "1207"
 
+/-- Bytes as hex, 16 to a line. -/
+def hexLines (b : ByteArray) : String := Id.run do
+  let mut s := ""
+  for i in [0:b.size] do
+    if i != 0 && i % 16 == 0 then s := s.push '\n'
+    let x := (b.get! i).toNat
+    s := (s.push (digit (x / 16))).push (digit (x % 16))
+  return s
+
 /-! ## The app -/
 
 inductive Page where
-  | home | hash | proof
+  | home | hash | sign | proof
+
+inductive Work where
+  | none
+  | busy (msg : String) (job : Signing.Job)
+  | signed (msg : String) (pk sig : ByteArray)
+
+structure View where
+  page : Page
+  hash : String
+  work : Work
 
 structure State where
-  page : Page
   presses : Nat
-  hash : String
+  view : View
 
-def start : State := ⟨.home, 0, ""⟩
+def start : State := ⟨0, ⟨.home, "", .none⟩⟩
 
 def Page.next : Page → Page
   | .home => .hash
-  | .hash => .proof
+  | .hash => .sign
+  | .sign => .proof
   | .proof => .home
 
 def Page.prev : Page → Page
   | .home => .proof
   | .hash => .home
-  | .proof => .hash
+  | .sign => .hash
+  | .proof => .sign
 
-/-- What the hash page hashes: "Lean" and the number of presses so far. -/
+/-- What gets hashed or signed: "Lean" and the number of presses so far. -/
 def message (presses : Nat) : String := "Lean " ++ decimal presses
 
-def hashed (s : State) : State :=
-  { s with hash := (sha256 (message s.presses).toUTF8).hex }
+/-- The published example key of RFC 8032, known to everyone. Not a wallet: never send it money. -/
+def exampleSeed : ByteArray :=
+  Hex.decode "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
 
-/-- One button press. 2 is LEFT, 3 is RIGHT, 4 is SELECT. -/
-def step (s : State) (key : UInt32) : State :=
-  let s := { s with presses := s.presses + 1 }
-  if key == 2 then { s with page := s.page.prev }
-  else if key == 3 then { s with page := s.page.next }
-  else if key == 4 then hashed { s with page := .hash }
-  else s
+/-- What a button does to the screen. 2 is LEFT, 3 is RIGHT, 4 is SELECT. -/
+def act (v : View) (key : UInt32) (presses : Nat) : View :=
+  if key == 2 then { v with page := v.page.prev }
+  else if key == 3 then { v with page := v.page.next }
+  else if key == 4 then
+    match v.page, v.work with
+    | .sign, .busy .. => v
+    | .sign, _ =>
+      let msg := message presses
+      { v with work := .busy msg (Signing.Job.start exampleSeed msg.toUTF8) }
+    | _, _ => { v with page := .hash, hash := "SHA-256 of \"" ++ message presses ++ "\"\n\n" ++ (sha256 (message presses).toUTF8).hex }
+  else v
 
-theorem step_counts (s : State) (key : UInt32) : (step s key).presses = s.presses + 1 := by
-  simp only [step, hashed]
-  split
-  · rfl
-  · split
-    · rfl
-    · split <;> rfl
+inductive Event where
+  | press (key : UInt32)
+  | work
 
-theorem run_counts (keys : List UInt32) (s : State) :
-    (keys.foldl step s).presses = s.presses + keys.length := by
-  induction keys generalizing s with
+/-- One step of signing, when there is any to do. -/
+def advance (v : View) : View :=
+  match v.work with
+  | .busy msg job =>
+    match job.step with
+    | .done pk sig => { v with work := .signed msg pk sig }
+    | job => { v with work := .busy msg job }
+  | _ => v
+
+def step (s : State) : Event → State
+  | .press key => ⟨s.presses + 1, act s.view key (s.presses + 1)⟩
+  | .work => ⟨s.presses, advance s.view⟩
+
+def Event.isPress : Event → Bool
+  | .press _ => true
+  | .work => false
+
+theorem run_counts (es : List Event) (s : State) :
+    (es.foldl step s).presses = s.presses + (es.filter Event.isPress).length := by
+  induction es generalizing s with
   | nil => rfl
-  | cons k ks ih =>
-    simp only [List.foldl_cons, List.length_cons, ih, step_counts]
-    omega
+  | cons e es ih =>
+    cases e with
+    | press k => simp [ih, step, Event.isPress]; omega
+    | work => simp [ih, step, Event.isPress]
 
-/-- Whatever is pressed, in whatever order, the number on screen is the number of presses. -/
-theorem count_is_right (keys : List UInt32) : (keys.foldl step start).presses = keys.length := by
-  simpa [start] using run_counts keys start
+/-- Whatever is pressed, in whatever order, signing or not, the number on screen is the number of presses. -/
+theorem count_is_right (es : List Event) :
+    (es.foldl step start).presses = (es.filter Event.isPress).length := by
+  simpa [start] using run_counts es start
 
 #print axioms count_is_right
 
 def title (s : State) : String :=
-  match s.page with
-  | .home => "Lean is running"
-  | .hash => "Hashed by Lean"
-  | .proof => "Proved by Lean"
+  match s.view.page, s.view.work with
+  | .home, _ => "Lean is running"
+  | .hash, _ => "Hashed by Lean"
+  | .sign, .busy .. => "Lean is signing"
+  | .sign, _ => "Signed by Lean"
+  | .proof, _ => "Proved by Lean"
 
 def body (s : State) : String :=
-  match s.page with
+  match s.view.page with
   | .home => "Lean 4.36.0 on a Solana badge\n\nButton presses: " ++ decimal s.presses
   | .hash =>
-    if s.hash.isEmpty then "Press SELECT and Lean works out\na SHA-256 hash, right here."
-    else "SHA-256 of \"" ++ message s.presses ++ "\"\n\n" ++ s.hash
+    if s.view.hash.isEmpty then "Press SELECT and Lean works out\na SHA-256 hash, right here."
+    else s.view.hash
+  | .sign =>
+    match s.view.work with
+    | .none => "Press SELECT and Lean signs a\nmessage the way Solana does.\n\nExample key, no money in it."
+    | .busy msg job => "\"" ++ msg ++ "\"\n\n" ++ decimal job.percent ++ "%"
+    | .signed msg _ sig => "\"" ++ msg ++ "\"\n" ++ hexLines sig
   | .proof => "Whatever you press, in any order,\nthis number is never wrong:\n\n" ++ decimal s.presses
 
+/-- For the console: the message, the public key and the signature, once there is one. -/
+def report (s : State) : String :=
+  match s.view.work with
+  | .signed msg pk sig => msg ++ "\n" ++ hexLines pk ++ "\n" ++ hexLines sig
+  | _ => ""
+
 @[export lean_badge_start] def startC (_ : Unit) : State := start
-@[export lean_badge_step] def stepC (s : State) (key : UInt32) : State := step s key
+@[export lean_badge_press] def pressC (s : State) (key : UInt32) : State := step s (.press key)
+@[export lean_badge_work] def workC (s : State) : State := step s .work
+@[export lean_badge_busy] def busyC (s : State) : Bool := s.view.work matches .busy ..
 @[export lean_badge_title] def titleC (s : State) : String := title s
 @[export lean_badge_body] def bodyC (s : State) : String := body s
+@[export lean_badge_report] def reportC (s : State) : String := report s
 @[export lean_badge_selftest] def selftestC (_ : Unit) : String := (sha256 "abc".toUTF8).hex
 
 end Badge

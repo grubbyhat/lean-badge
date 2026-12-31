@@ -13,7 +13,14 @@ one() {
   h=$(printf 'Lean 1' | sha256sum | cut -c1-64); want first "${h:0:32}"; want first "${h:32:32}"
   run up,up,down,select second
   h=$(printf 'Lean 4' | sha256sum | cut -c1-64); want second "${h:0:32}"; want second "${h:32:32}"
-  run right,right proof; want proof "Proved by Lean"
+  run right,right,right proof; want proof "Proved by Lean"
+  # Signing, 6 times: right, and no memory left behind.
+  SIGN=6 bun "$sos/sdk/c/tests/mock-host.ts" "out/$b.wasm" --trace --ticks 0 --keys "" --mock test/sign-mock.ts > "out/$b-sign.log" 2>&1 || { tail -40 "out/$b-sign.log"; return 1; }
+  want sign "Lean is signing"; want sign "Signed by Lean"
+  echo "ok    $b sign: $(bun test/sign-check.ts "out/$b-sign.log" 6)" || return 1
+  local left; left=$(grep -oE 'of it Lean, [0-9]+ objects' "out/$b-sign.log" | sort | uniq -c)
+  echo "      $b after each signature: $left"
+  [ "$(echo "$left" | awk '{print $1}')" = 6 ] || { echo "FAIL  $b signing leaves memory behind"; return 1; }
   # 1200 presses: the count must still be right and memory must not grow.
   run "$(printf 'select,left,right,up,%.0s' $(seq 300))" long
   h=$(printf 'Lean 1197' | sha256sum | cut -c1-64); want long "${h:0:32}"; want long "${h:32:32}"

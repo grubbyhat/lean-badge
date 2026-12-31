@@ -35,4 +35,6 @@ jobs:
         if: always()
         with:
           name: lean-badge
-          path: out
+          path: |
+            out
+            !out/olean

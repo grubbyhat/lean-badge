@@ -178,6 +178,42 @@ lean_object *lean_byte_array_push(lean_object *a, uint8_t b)
     return a;
 }
 
+lean_object *lean_mk_array(lean_object *n, lean_object *v)
+{
+    if (!lean_is_scalar(n)) lean_internal_panic_out_of_memory();
+    size_t sz = lean_unbox(n);
+    lean_object *r = lean_alloc_array(sz, sz);
+    for (size_t i = 0; i < sz; i++) {
+        lean_inc(v);
+        lean_array_cptr(r)[i] = v;
+    }
+    lean_dec(v);
+    return r;
+}
+
+static size_t to_size(lean_object *n)
+{
+    if (!lean_is_scalar(n)) lean_internal_panic_overflow();
+    return lean_unbox(n);
+}
+// Writes len bytes of src (borrowed) from src_off over dest at dest_off, growing dest.
+lean_object *lean_byte_array_copy_slice(lean_object *src, lean_object *o_src_off, lean_object *dest,
+                                        lean_object *o_dest_off, lean_object *o_len, uint8_t exact)
+{
+    size_t ssz = lean_sarray_size(src), dsz = lean_sarray_size(dest);
+    size_t src_off = to_size(o_src_off), dest_off = to_size(o_dest_off), len = to_size(o_len);
+    if (src_off > ssz) return dest;
+    if (len > ssz - src_off) len = ssz - src_off;
+    if (dest_off > dsz) dest_off = dsz;
+    size_t size = dest_off + len > dsz ? dest_off + len : dsz;
+    if (!lean_is_exclusive(dest) || lean_sarray_capacity(dest) < size) {
+        dest = lean_copy_sarray(dest, exact ? size : 2 * size);
+    }
+    lean_sarray_set_size(dest, size);
+    memcpy(lean_to_sarray(dest)->m_data + dest_off, lean_to_sarray(src)->m_data + src_off, len);
+    return dest;
+}
+
 // --- text --------------------------------------------------------------------------
 static lean_object *text(const char *s, size_t bytes, size_t chars, size_t cap)
 {

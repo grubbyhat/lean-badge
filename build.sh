@@ -8,7 +8,12 @@ sos=$(cd "$1" && pwd)
 rm -rf out && mkdir -p out && cp -r app out/app
 lean --version | tee out/version.txt
 grep -q "4.36.0" out/version.txt
-lean -c out/app/badge_lean.c Badge.lean
+mkdir out/olean
+export LEAN_PATH="$PWD/out/olean"
+one() { lean -R lean -o "out/olean/$1.olean" -c "out/app/$(echo "$1" | tr A-Z a-z)_lean.c" "lean/$1.lean"; }
+one Fast & f=$!; one Hex & h=$!; one Sha512 & s=$!
+wait $f; wait $h; wait $s
+one Ed25519; one Signing; one Badge
 inc="$(lean --print-prefix)/include/lean"
 cp "$inc/lean.h" "$inc/version.h" out/app/lean/
 cp -r out/app out/checked
@@ -23,4 +28,4 @@ undefined() { # every missing name at once, not the linker's first 20
 "$sos/tools/cc/badge-cc" out/app -o out/app.wasm --aot out/app.aot --report || undefined out/app
 wait $checked || { cat out/checked.txt; undefined out/checked; }
 cp app/app.json out/app.json
-ls -l out/*.wasm out/app.aot out/app/badge_lean.c
+ls -l out/*.wasm out/app.aot out/app/*_lean.c
