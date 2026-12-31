@@ -1,4 +1,4 @@
-import Wallet
+import Replay
 /-
 The app, in Lean. This file decides everything the badge shows, what each
 button does and what is asked of Solana. `lean -c` turns it into C, which is
@@ -13,11 +13,17 @@ structure Keys where
   pk : ByteArray
   text : String
 
+/-- A payment that reached Solana: who, and the transaction itself. -/
+structure Entry where
+  name : String
+  tx : ByteArray
+
 inductive Screen where
   | opening (job : Signing.Job)
-  | home
+  | home (at_ : Nat)
   | receive
-  | about
+  | history (at_ : Nat)
+  | replay (e : Entry) (at_ : Nat) (job : Replay.Job)
   | typing
   | finding (name : ByteArray) (got : Array ByteArray) (texts : Array String) (now : Pda)
   | asking (name : ByteArray)
@@ -44,9 +50,42 @@ structure State where
   kind : String
   params : String
   seq : Nat
+  sent : Array Entry
+  last : ByteArray
 
-def start (seed : ByteArray) : State :=
-  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0⟩
+def tab : UInt8 := 9
+
+/-- The saved payments: a line each, the name, a tab and the transaction in base64. -/
+def readEntries (t : ByteArray) : Array Entry := Id.run do
+  let mut out : Array Entry := Array.mkEmpty 8
+  for line in lines t do
+    let mut at_ := line.size
+    for i in [0:line.size] do
+      if line.get! i == tab then at_ := i
+    if at_ < line.size then
+      let tx := unbase64 (Fast.slice line (at_ + 1) line.size)
+      if tx.size == 284 then out := out.push ⟨textOf (Fast.slice line 0 at_), tx⟩
+  return out
+
+def writeEntries (a : Array Entry) : String := Id.run do
+  let mut s := ""
+  for e in a do
+    s := s ++ e.name ++ "\t" ++ base64 e.tx ++ "\n"
+  return s
+
+/-- The newest first, and the last eight kept. -/
+def remember (a : Array Entry) (e : Entry) : Array Entry := Id.run do
+  let mut out : Array Entry := (Array.mkEmpty 8).push e
+  for x in a do
+    if out.size < 8 then out := out.push x
+  return out
+
+def Entry.pay (e : Entry) : Pay :=
+  let to := Fast.slice e.tx 101 133
+  ⟨e.name, to, base58 to, Fast.le64 e.tx 239⟩
+
+def start (seed saved : ByteArray) : State :=
+  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0, readEntries saved, ByteArray.emptyWithCapacity 0⟩
 
 def State.go (s : State) (screen : Screen) : State := { s with screen, kind := "", params := "", seq := s.seq + 1 }
 def State.ask (s : State) (screen : Screen) (kind params : String) : State :=
@@ -54,8 +93,10 @@ def State.ask (s : State) (screen : Screen) (kind params : String) : State :=
 
 def myText (s : State) : String := match s.keys with | some k => k.text | none => ""
 
-def goHome (s : State) : State :=
-  { s with note := "" }.ask .home "balance" ("[\"" ++ myText s ++ "\",{\"commitment\":\"confirmed\"}]")
+def homeAt (s : State) (at_ : Nat) : State :=
+  { s with note := "" }.ask (.home at_) "balance" ("[\"" ++ myText s ++ "\",{\"commitment\":\"confirmed\"}]")
+
+def goHome (s : State) : State := homeAt s 0
 
 def amounts : Array UInt64 :=
   #[1000000, 2000000, 5000000, 10000000, 20000000, 50000000, 100000000, 200000000, 500000000, 1000000000]
@@ -99,11 +140,25 @@ inductive Event where
 /-- 0 UP, 1 DOWN, 2 LEFT, 3 RIGHT, 4 SELECT, 5 CANCEL. -/
 def press (s : State) (k : UInt32) : State :=
   match s.screen with
-  | .home =>
-    if k == 4 then s.ask .typing "input" "" else if k == 3 then s.go .receive
-    else if k == 2 then s.go .about else if k == 0 then goHome s else s
-  | .receive => if k == 5 || k == 2 || k == 4 then goHome s else if k == 3 then s.go .about else s
-  | .about => if k == 5 || k == 3 || k == 4 then goHome s else if k == 2 then s.go .receive else s
+  | .home i =>
+    if k == 0 then { s with screen := .home (i - 1) }
+    else if k == 1 then { s with screen := .home (if i < 2 then i + 1 else i) }
+    else if k == 3 then homeAt s i
+    else if k == 4 then
+      if i == 0 then s.ask .typing "input" "" else if i == 1 then s.go (.history 0) else s.go .receive
+    else s
+  | .receive => if k == 5 || k == 4 then homeAt s 2 else s
+  | .history i =>
+    if k == 5 then homeAt s 1
+    else if k == 0 then { s with screen := .history (i - 1) }
+    else if k == 1 then { s with screen := .history (if i + 1 < s.sent.size then i + 1 else i) }
+    else if k == 4 then
+      if h : i < s.sent.size then s.go (.replay s.sent[i] i (Replay.start s.sent[i].tx)) else s
+    else s
+  | .replay e i job =>
+    if k == 5 then s.go (.history i)
+    else if k == 4 && !job.working then s.go (.sent e.pay (base58 (Fast.slice e.tx 1 65)))
+    else s
   | .amount p =>
     if k == 5 then goHome s
     else if k == 4 then
@@ -123,7 +178,7 @@ def press (s : State) (k : UInt32) : State :=
 
 def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
   match s.screen with
-  | .home =>
+  | .home _ =>
     if ok then
       match number t with
       | some b => { s with balance := some b, note := "" }
@@ -147,7 +202,9 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
     if !ok && t.size > 8 && Fast.slice t 0 8 == "refused ".toUTF8 then s.go (.failed (textOf (Fast.slice t 8 t.size)))
     else s.ask (.waiting p sig 0) "status" (statusParams sig)
   | .waiting p sig n =>
-    if ok && t == "ok".toUTF8 then s.go (.sent p sig)
+    if ok && t == "ok".toUTF8 then
+      let sent := remember s.sent ⟨p.name, s.last⟩
+      { s with sent }.ask (.sent p sig) "save" (writeEntries sent)
     else if ok && t == "failed".toUTF8 then s.go (.failed "Solana turned the payment down")
     else if n >= 45 then s.go (.unsure p sig)
     else s.ask (.waiting p sig (n + 1)) "status" (statusParams sig)
@@ -182,8 +239,9 @@ def advance (s : State) : State :=
     match job.step with
     | .done _ sig => { s with screen := .signed p ((Hex.decode "01") ++ sig ++ msg) sig }
     | job => { s with screen := .signing p msg job }
+  | .replay e i job => { s with screen := .replay e i job.step }
   | .signed p tx sig =>
-    s.ask (.sending p tx (base58 sig)) "send" ("[" ++ quote (base64 tx) ++ ",{\"encoding\":\"base64\",\"preflightCommitment\":\"confirmed\"}]")
+    { s with last := tx }.ask (.sending p tx (base58 sig)) "send" ("[" ++ quote (base64 tx) ++ ",{\"encoding\":\"base64\",\"preflightCommitment\":\"confirmed\"}]")
   | _ => s
 
 def step (s : State) : Event → State
@@ -207,6 +265,7 @@ def step (s : State) : Event → State
 def busy (s : State) : Bool :=
   match s.screen with
   | .opening _ | .finding .. | .checking .. | .signing .. | .signed .. => true
+  | .replay _ _ job => job.working
   | _ => false
 
 def twoLines (t : String) : String :=
@@ -235,11 +294,14 @@ def chainDone (s : State) : Nat :=
   | .signing _ _ (.commit _ _ _ _ c) => 64 - c.left
   | .signing _ _ (.nonce ..) => 0
   | .signing .. | .signed .. | .sending .. | .waiting .. => 64
+  | .replay _ _ job => job.steps
   | _ => 0
 
 /-- The functions of this program that make a payment, in the order they run. -/
 def trace (s : State) : String :=
-  "Wallet.approve\nSha512.hash\nSigning.Chain.step  " ++ decimal (chainDone s)
+  match s.screen with
+  | .replay _ _ job => job.lines
+  | _ => "Wallet.approve\nSha512.hash\nSigning.Chain.step  " ++ decimal (chainDone s)
     ++ "/64\nSigning.Encoding.step\nSha512.hash\nSigning.mulAdd\nSigning.reduce\nChecked by the badge"
 
 def traceAt (s : State) : UInt32 :=
@@ -247,14 +309,19 @@ def traceAt (s : State) : UInt32 :=
   | .signing _ _ job => Signing.Job.line job
   | .signed .. => 7
   | .sending .. | .waiting .. => 8
+  | .replay _ _ (.hash _) => 3
+  | .replay _ _ (.done ..) => 7
+  | .replay .. => 5
+  | .home i | .history i => i.toUInt32
   | _ => 0
 
-/-- 0 plain, 1 the opening, 2 home, 3 the trace. -/
+/-- 0 plain, 1 the opening, 2 the menu, 3 the trace, 5 a list. -/
 def layout (s : State) : UInt32 :=
   match s.screen with
   | .opening _ => 1
-  | .home | .about => 2
-  | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
+  | .home _ => 2
+  | .history _ => 5
+  | .replay .. | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
   | _ => 0
 
 /-- The lights: 100 runs one dim light slowly round, 101 all green, 102 all red, 103 off. -/
@@ -271,9 +338,11 @@ def payee (p : Pay) : String :=
 def title (s : State) : String :=
   match s.screen with
   | .opening _ => "Lean wallet"
-  | .home => match s.balance with | some b => sol b ++ " SOL" | none => "Lean wallet"
+  | .home _ => match s.balance with | some b => sol b ++ " SOL" | none => "Lean wallet"
   | .receive => "Top up this badge"
-  | .about => "Made with Lean"
+  | .history _ => "Sent"
+  | .replay _ _ (.done _ _ ok) => if ok then "Signature is real" else "Signature is wrong"
+  | .replay .. => "Lean is checking"
   | .typing => "Who to pay"
   | .typingAmount _ => "How much"
   | .finding .. | .asking .. => "Finding wallet"
@@ -290,9 +359,14 @@ def title (s : State) : String :=
 def body (s : State) : String :=
   match s.screen with
   | .opening job => "Lean is opening your wallet\n" ++ decimal (job.percent * 2) ++ "%"
-  | .home => (if s.note.isEmpty then "on this badge" else s.note) ++ "\n" ++ twoLines (myText s)
+  | .home _ => "Send\nSent\nReceive\n" ++ s.note
   | .receive => twoLines (myText s)
-  | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\nProved: it only signs bytes that\nsay what the screen says."
+  | .history _ => if s.sent.isEmpty then "Nothing sent yet" else Id.run do
+      let mut t := ""
+      for e in s.sent do
+        t := t ++ sol e.pay.lamports ++ " SOL to " ++ payee e.pay ++ "\n"
+      return t
+  | .replay e .. => sol e.pay.lamports ++ " SOL to " ++ payee e.pay
   | .typing | .typingAmount _ => ""
   | .finding name _ _ _ | .asking name => textOf name ++ ".sns"
   | .checking name _ _ => name
@@ -305,8 +379,10 @@ def body (s : State) : String :=
 
 def hint (s : State) : String :=
   match s.screen with
-  | .home => "SELECT send   RIGHT top up   UP refresh"
-  | .receive | .about => "CANCEL back"
+  | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
+  | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
+  | .replay _ _ job => if job.working then "CANCEL back" else "SELECT see it on Solana   CANCEL back"
+  | .receive => "CANCEL back"
   | .amount .. => "UP/DOWN amount   RIGHT type it   SELECT next"
   | .confirm .. => "SELECT send it   CANCEL back"
   | .sent .. | .unsure .. | .failed .. => "SELECT done"
@@ -319,7 +395,7 @@ def qr (s : State) : String :=
   | .sent _ sig | .unsure _ sig => "https://solscan.io/tx/" ++ sig
   | _ => ""
 
-@[export lean_badge_start] def startC (seed : ByteArray) : State := start seed
+@[export lean_badge_start] def startC (seed saved : ByteArray) : State := start seed saved
 @[export lean_badge_press] def pressC (s : State) (key : UInt32) : State := step s (.key key)
 @[export lean_badge_typed] def typedC (s : State) (t : ByteArray) : State := step s (.typed t)
 @[export lean_badge_cancelled] def cancelledC (s : State) : State := step s .cancelled
@@ -327,7 +403,8 @@ def qr (s : State) : String :=
   step s (.reply seq.toNat (ok != 0) t)
 @[export lean_badge_work] def workC (s : State) : State := step s .work
 @[export lean_badge_busy] def busyC (s : State) : Bool := busy s
-@[export lean_badge_is_home] def homeC (s : State) : Bool := match s.screen with | .home | .opening _ => true | _ => false
+@[export lean_badge_is_home] def homeC (s : State) : Bool := match s.screen with | .home _ | .opening _ => true | _ => false
+@[export lean_badge_slow] def slowC (s : State) : Bool := match s.screen with | .replay .. => true | _ => false
 @[export lean_badge_seq] def seqC (s : State) : UInt32 := s.seq.toUInt32
 @[export lean_badge_kind] def kindC (s : State) : String := s.kind
 @[export lean_badge_params] def paramsC (s : State) : String := s.params

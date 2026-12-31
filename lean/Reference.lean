@@ -176,6 +176,23 @@ def agrees (seed msg pk sig : String) : Bool :=
   "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
   "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
 
+/-- The check made in steps agrees with Lean Client's, on right and wrong signatures. -/
+def replayed (pk sig msg : ByteArray) : Bool := Id.run do
+  let mut j : Replay.Job := .hash ⟨Fast.slice sig 0 32, Fast.slice sig 32 64, pk, msg, Hex.decode ""⟩
+  for _ in [0:100] do
+    j := j.step
+  return match j with | .done _ _ ok => ok | _ => false
+
+#guard
+  let seed := Sha512.hash "seed".toUTF8
+  let seed := Fast.slice seed 0 32
+  let msg := "a message".toUTF8
+  let pk := publicKey seed
+  let sig := sign seed pk msg
+  replayed pk sig msg && verify pk sig msg && !replayed pk sig (msg.push 0) && !replayed pk (sig.set! 3 (sig.get! 3 + 1)) msg
+    && !replayed pk (sig.set! 40 (sig.get! 40 + 1)) msg && !replayed (publicKey msg) sig msg
+    && !replayed pk (sig.set! 63 255) msg
+
 end Signing
 
 namespace Badge

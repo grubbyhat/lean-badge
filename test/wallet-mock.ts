@@ -73,7 +73,7 @@ export function install(c: any) {
 
 export function script(c: any) {
   const K = { up: 0, down: 1, left: 2, right: 3, select: 4, back: 5 } as Record<string, number>;
-  const settle = () => { for (let n = 0; n < 60; n++) { c.deliver(); c.run('on_tick', () => c.ex.on_tick(30)); c.deliver(); } };
+  const settle = () => { for (let n = 0; n < 60; n++) { c.deliver(); c.run('on_tick', () => c.ex.on_tick(130)); c.deliver(); } };
   const key = (k: string) => { c.run(`on_key(${k})`, () => c.ex.on_key(K[k], 0)); settle(); };
   let step = '';
   const bad = (why: string) => c.problems.push(`${step}: ${why}`);
@@ -97,11 +97,12 @@ export function script(c: any) {
     seed = Buffer.from(h, 'hex');
   }
   settle();
-  want(enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22), '5 SOL');
+  want('5 SOL', 'Receive');
   done();
   if (FRESH) return;
 
-  begin('own address as a QR code'); key('right'); want('solana:' + enc58(pubOf(seed))); key('back'); done();
+  begin('nothing sent yet'); key('down'); key('select'); want('Nothing sent yet'); key('select'); key('back'); key('up'); done();
+  begin('own address as a QR code'); key('down'); key('down'); key('select'); want('solana:' + enc58(pubOf(seed)), enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22)); key('back'); key('up'); key('up'); done();
 
   if (places('bonfida')[0] !== 'Crf8hzfthWGbGbLTVCiqRqV5MVnbpHB1L9KQMd6gsinb') { step = 'this test'; bad('derives names wrongly'); }
   for (const n of ['dave', 'bonfida', 'toly', 'a', 'x-1', 'solana']) {
@@ -148,8 +149,16 @@ export function script(c: any) {
   pay('already processed is not "nothing sent"', { send: 'rpc -32002: Transaction simulation failed (AlreadyProcessed)' }, 'Sent 0.001 SOL', 'Nothing was sent');
   pay('no answer, but it arrived', { send: 'timeout' }, 'Sent 0.001 SOL', 'Nothing was sent');
   pay('no answer and never seen', { send: 'timeout', status: 'none' }, 'Not sure it arrived', 'Nothing was sent');
-  begin('too little SOL'); plan.balance = 900000; key('up'); typed = enc58(dave); key('select'); key('select'); want('Not enough SOL'); key('select'); none(); key('back'); done();
-  begin('refresh'); key('up'); want('5 SOL'); done();
+  begin('too little SOL'); plan.balance = 900000; key('right'); typed = enc58(dave); key('select'); key('select'); want('Not enough SOL'); key('select'); none(); key('back'); done();
+  begin('refresh'); key('right'); want('5 SOL'); done();
+
+  begin('watch a sent payment being checked'); typed = 'dave.sns'; chain = { [d[0]]: own(dave) }; key('select'); key('select'); key('select'); check(dave, 1000000);
+  const tx = Buffer.from(sent[0], 'base64'); key('select'); key('down'); key('select'); want('0.001 SOL to dave.sns'); log = []; key('select'); settle();
+  want('Lean is checking', 'Signature is real', 'It equals R', 'R ' + tx.subarray(1, 9).toString('hex'), 's ' + tx.subarray(33, 41).toString('hex'), '64/64');
+  if (log.join('\n').includes(seed.toString('hex').slice(0, 16))) bad('the secret was shown');
+  key('select'); want('https://solscan.io/tx/' + enc58(tx.subarray(1, 65))); key('select'); done();
+  begin('the list is saved, eight at most'); const list = c.str(store.get('sent')).trim().split('\n');
+  if (list.length !== 8 || list[0] !== 'dave.sns\t' + tx.toString('base64')) bad('saved ' + list.length + ': ' + list[0]); done();
 
   // The same payment again and again: memory must come back to the same size.
   const sizes: string[] = [];

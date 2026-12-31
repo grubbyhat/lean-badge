@@ -11,7 +11,8 @@
 
 typedef lean_object *obj;
 extern obj initialize_Badge(uint8_t builtin);
-extern obj lean_badge_start(obj seed);
+extern obj lean_badge_start(obj seed, obj saved);
+extern uint8_t lean_badge_slow(obj state);
 extern obj lean_badge_press(obj state, uint32_t key);
 extern obj lean_badge_typed(obj state, obj text);
 extern obj lean_badge_cancelled(obj state);
@@ -37,7 +38,7 @@ extern uint32_t lean_badge_trace_at(obj state);
 
 #define LINES 9
 #define BLUE 0x386EE0u // Lean's own, from the logo on lean-lang.org
-enum { PLAIN, OPENING, HOME, TRACE, QR };
+enum { PLAIN, OPENING, HOME, TRACE, QR, LIST };
 static obj state;
 static ui_obj title_label, line_label[LINES], canvas;
 static char shown_qr[128], kind[16];
@@ -81,22 +82,21 @@ static void build(uint32_t layout, const char *q)
             badge_obj_free(&line_label[i]);
         }
     }
-    static const short title_y[] = {20, 150, 72, 26, 4}, text_y[] = {72, 158, 114, 6, 164};
-    ui_label_opts big = {.size = layout == TRACE || layout == QR ? 20 : 32, .color = BLUE, .w = UI_W, .align = UI_CENTER};
+    static const short title_y[] = {20, 150, 18, 26, 4, 10}, text_y[] = {72, 158, 76, 6, 164, 44};
+    ui_label_opts big = {.size = layout >= TRACE ? 20 : 32, .color = BLUE, .w = UI_W, .align = UI_CENTER};
     ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
     title_label = ui_label(0, title_y[layout], "", &big);
-    nlines = layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 4 : 6;
+    nlines = layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 4 : layout == LIST ? 8 : 6;
     for (int i = 0; i < nlines; i++) {
         ui_label_opts mono = {.size = 12, .color = COL_DIM, .mono = 1};
+        ui_label_opts item = {.size = 20, .color = COL_DIM, .w = UI_W, .align = UI_CENTER};
         line_label[i] = layout == TRACE && i ? ui_label(16, 58 + 17 * (i - 1), "", &mono)
-                                             : ui_label(0, text_y[layout] + 18 * i, "", &text);
+             : layout == HOME && i < 3   ? ui_label(0, text_y[layout] + 32 * i, "", &item)
+                                         : ui_label(0, text_y[layout] + (layout == HOME ? 34 : layout == LIST ? 19 : 18) * i, "", &text);
     }
     canvas_done = 0;
     if (layout == OPENING) {
         canvas = ui_canvas((UI_W - 144) / 2, 36, 144, 96, 1, 0);
-    } else if (layout == HOME) {
-        canvas = ui_canvas((UI_W - 60) / 2, 18, 60, 40, 1, 0);
-        draw_logo(30, 10);
     } else if (layout == TRACE) {
         canvas = ui_canvas(216, 74, 88, 88, 1, 0);
         for (int i = 0; i < 64; i++) {
@@ -148,6 +148,12 @@ static void draw(void)
         }
         draw_steps(steps);
         lean_dec(trace);
+    }
+    if (layout == HOME || layout == LIST) { // the chosen line
+        uint32_t at = ASK(lean_badge_trace_at);
+        for (int i = 0; i < (layout == HOME ? 3 : nlines); i++) {
+            ui_label_color(line_label[i], (uint32_t)i == at ? BLUE : COL_DIM);
+        }
     }
     ui_hint(lean_string_cstr(hint));
     lean_dec(qr);
@@ -281,7 +287,13 @@ static void next(void)
         obj k = ASK(lean_badge_kind);
         snprintf(kind, sizeof kind, "%s", lean_string_cstr(k));
         lean_dec(k);
-        if (!strcmp(kind, "input")) {
+        if (!strcmp(kind, "save")) {
+            obj all = ASK(lean_badge_params);
+            if (storage_set_str("sent", lean_string_cstr(all)) < 0) {
+                printf("couldn't keep the list: %s\n", badge_error());
+            }
+            lean_dec(all);
+        } else if (!strcmp(kind, "input")) {
             ui_input(".sns name or address", 48, on_input, NULL);
         } else if (!strcmp(kind, "amount")) {
             ui_input("Amount in SOL", 19, on_input, NULL);
@@ -354,7 +366,9 @@ void on_start(void)
         badge_fail("The saved wallet is damaged"); // never replaced: it may hold SOL
         return;
     }
-    state = lean_badge_start(bytes(seed, 32));
+    static char saved[4096]; // the payments sent before
+    int32_t have = storage_get_str("sent", saved, sizeof saved);
+    state = lean_badge_start(bytes(seed, 32), bytes(saved, have > 0 ? strlen(saved) : 0));
     memset(seed, 0, sizeof seed);
     memset(again, 0, sizeof again);
     memset(hex, 0, sizeof hex);
@@ -379,12 +393,21 @@ int32_t on_key(int32_t key, int32_t repeat)
 // badge breathe (one call may run 2,000,000 instructions, about 0.45 s).
 void on_tick(int32_t ms)
 {
-    (void)ms;
+    static int32_t waited;
     if (!state) {
         return;
     }
     lights();
     if (!ASK(lean_badge_busy)) {
+        return;
+    }
+    if (ASK(lean_badge_slow)) { // to be watched: one step at a time
+        waited += ms;
+        if (waited >= 120) {
+            waited = 0;
+            state = lean_badge_work(state);
+            draw();
+        }
         return;
     }
     uint32_t t0 = sys_millis(), t;
