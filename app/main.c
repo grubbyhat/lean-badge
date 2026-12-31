@@ -52,6 +52,12 @@ static void draw(void)
     if (strcmp(q, shown_qr)) {
         snprintf(shown_qr, sizeof shown_qr, "%s", q);
         ui_clear();
+        if (title_label.ref) { // the old screen's handles
+            badge_obj_free(&title_label);
+            for (int i = 0; i < LINES; i++) {
+                badge_obj_free(&line_label[i]);
+            }
+        }
         ui_label_opts big = {.size = with_qr ? 20 : 32, .color = COL_GREEN, .w = UI_W, .align = UI_CENTER};
         ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
         title_label = ui_label(0, with_qr ? 4 : 20, "", &big);
@@ -59,7 +65,8 @@ static void draw(void)
             line_label[i] = ui_label(0, (with_qr ? 164 : 72) + 18 * i, "", &text);
         }
         if (with_qr) {
-            ui_qr((UI_W - 130) / 2, 30, 130, q);
+            ui_obj code = ui_qr((UI_W - 130) / 2, 30, 130, q);
+            badge_obj_free(&code);
         }
     }
     ui_label_text(title_label, lean_string_cstr(title));
