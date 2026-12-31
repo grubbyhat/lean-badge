@@ -197,6 +197,60 @@ def twoLines (t : String) : String :=
 
 def who (p : Pay) : String := if p.name.isEmpty then twoLines p.toText else p.name ++ "\n" ++ twoLines p.toText
 
+/-- How far the signing is: which line of `trace` is running. -/
+def Signing.Job.line : Signing.Job → UInt32
+  | .key .. | .keyOut .. => 0
+  | .nonce .. => 1
+  | .commit .. => 2
+  | .commitOut .. => 3
+  | .challenge .. => 4
+  | .product .. => 5
+  | .last .. => 6
+  | .done .. => 7
+
+/-- Of the 64 steps that make up nearly all of a signature, how many are done. Only counts are ever shown:
+the numbers in between would give the wallet away. -/
+def chainDone (s : State) : Nat :=
+  match s.screen with
+  | .opening (.key _ _ _ c) => 64 - c.left
+  | .opening _ => 64
+  | .signing _ _ (.commit _ _ _ _ c) => 64 - c.left
+  | .signing _ _ (.nonce ..) => 0
+  | .signing .. | .signed .. | .sending .. | .waiting .. => 64
+  | _ => 0
+
+/-- The functions of this program that make a payment, in the order they run. -/
+def trace (s : State) : String :=
+  "Wallet.approve\nSha512.hash\nSigning.Chain.step  " ++ decimal (chainDone s)
+    ++ "/64\nSigning.Encoding.step\nSha512.hash\nSigning.mulAdd\nSigning.reduce\nChecked by the badge"
+
+def traceAt (s : State) : UInt32 :=
+  match s.screen with
+  | .signing _ _ job => Signing.Job.line job
+  | .signed .. => 7
+  | .sending .. | .waiting .. => 8
+  | _ => 0
+
+/-- 0 plain, 1 the logo being drawn, 2 home, 3 the trace. -/
+def layout (s : State) : UInt32 :=
+  match s.screen with
+  | .opening _ => 1
+  | .home | .about => 2
+  | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
+  | _ => 0
+
+/-- The lights: 0 to 64 fills them, 100 runs a light round, 101 all green, 102 all red, 103 off. -/
+def lights (s : State) : UInt32 :=
+  match s.screen with
+  | .opening _ | .signing .. => (chainDone s).toUInt32
+  | .hashing _ | .finding .. | .asking .. | .checking .. | .signed .. | .sending .. | .waiting .. => 100
+  | .sent .. => 101
+  | .failed _ => 102
+  | _ => 103
+
+def payee (p : Pay) : String :=
+  if p.name.isEmpty then textOf (Fast.slice p.toText.toUTF8 0 16) ++ "..." else p.name
+
 def title (s : State) : String :=
   match s.screen with
   | .opening _ => "Lean wallet"
@@ -207,27 +261,26 @@ def title (s : State) : String :=
   | .finding .. | .asking .. | .checking .. => "Looking them up"
   | .amount p _ => sol p.lamports ++ " SOL"
   | .confirm p _ => "Send " ++ sol p.lamports ++ " SOL?"
-  | .hashing _ | .signing .. | .signed .. => "Lean is signing"
-  | .sending .. | .waiting .. => "Sending"
+  | .hashing _ | .signing .. => "Lean is signing"
+  | .signed .. => "Signed by Lean"
+  | .sending .. | .waiting .. => "Signed by Lean"
   | .sent p _ => "Sent " ++ sol p.lamports ++ " SOL"
   | .unsure .. => "Not sure it arrived"
   | .failed _ => "Nothing was sent"
 
 def body (s : State) : String :=
   match s.screen with
-  | .opening job => "Opening your wallet\n\n" ++ decimal (job.percent * 2) ++ "%"
-  | .home => (if s.note.isEmpty then "This badge's wallet" else s.note) ++ "\n\n" ++ twoLines (myText s)
+  | .opening job => "Lean is opening your wallet\n" ++ decimal (job.percent * 2) ++ "%"
+  | .home => (if s.note.isEmpty then "on this badge" else s.note) ++ "\n" ++ twoLines (myText s)
   | .receive => twoLines (myText s)
-  | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\n\nProved: it only signs bytes that say\nwhat the screen says."
+  | .about => "Lean 4.36.0 builds and signs\nevery payment on this badge.\nProved: it only signs bytes that\nsay what the screen says."
   | .typing => ""
   | .finding name _ _ _ | .asking name => textOf name ++ ".sns"
   | .checking name _ _ => name
   | .amount p _ => "to\n" ++ who p ++ "\n" ++ s.note
   | .confirm p _ => "to\n" ++ who p
-  | .hashing p => who p
-  | .signing p _ job => who p ++ "\n\n" ++ decimal ((job.percent - 50) * 2) ++ "%"
-  | .signed p .. | .sending p .. | .waiting p .. => who p
-  | .sent p _ => if p.name.isEmpty then twoLines p.toText else "to " ++ p.name
+  | .hashing p | .signing p .. | .signed p .. | .sending p .. | .waiting p .. => sol p.lamports ++ " SOL to " ++ payee p
+  | .sent p _ => "to " ++ payee p ++ "\nsigned in Lean 4"
   | .unsure .. => "Scan to check before\nsending again"
   | .failed why => why
 
@@ -264,6 +317,11 @@ def qr (s : State) : String :=
 @[export lean_badge_title] def titleC (s : State) : String := title s
 @[export lean_badge_body] def bodyC (s : State) : String := body s
 @[export lean_badge_hint] def hintC (s : State) : String := hint s
+@[export lean_badge_layout] def layoutC (s : State) : UInt32 := layout s
+@[export lean_badge_lights] def lightsC (s : State) : UInt32 := lights s
+@[export lean_badge_steps] def stepsC (s : State) : UInt32 := (chainDone s).toUInt32
+@[export lean_badge_trace] def traceC (s : State) : String := trace s
+@[export lean_badge_trace_at] def traceAtC (s : State) : UInt32 := traceAt s
 @[export lean_badge_qr] def qrC (s : State) : String := qr s
 
 end Badge

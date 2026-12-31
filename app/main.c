@@ -29,11 +29,20 @@ extern obj lean_badge_hint(obj state);
 extern obj lean_badge_qr(obj state);
 extern size_t rt_live_objects(void);
 
-#define LINES 6
+extern uint32_t lean_badge_layout(obj state);
+extern uint32_t lean_badge_lights(obj state);
+extern uint32_t lean_badge_steps(obj state);
+extern obj lean_badge_trace(obj state);
+extern uint32_t lean_badge_trace_at(obj state);
+
+#define LINES 9
+#define BLUE 0x386EE0u // Lean's own, from the logo on lean-lang.org
+enum { PLAIN, OPENING, HOME, TRACE, QR };
 static obj state;
-static ui_obj title_label, line_label[LINES];
-static char shown_qr[128] = "?", kind[16];
-static uint32_t asked, drawn;
+static ui_obj title_label, line_label[LINES], canvas;
+static char shown_qr[128], kind[16];
+static uint32_t asked, drawn, shown_layout = 99, canvas_done;
+static int nlines;
 
 #define ASK(f) (lean_inc(state), f(state))
 
@@ -44,34 +53,71 @@ static obj bytes(const void *p, size_t n)
     return b;
 }
 
-static void draw(void)
+// Lean's logo as strokes, in the order they are drawn (units of the original).
+static const short logo[14][4] = {
+    {5, 5, 5, 163}, {5, 163, 206, 163}, {206, 163, 206, 84}, {206, 84, 206, 6}, {206, 6, 106, 6},
+    {206, 84, 106, 84}, {206, 6, 243, 84}, {243, 84, 280, 163}, {280, 163, 317, 84}, {243, 84, 317, 84},
+    {317, 84, 353, 6}, {353, 6, 353, 163}, {353, 6, 481, 163}, {481, 163, 481, 5}};
+
+static void draw_logo(uint32_t upto, int div)
 {
-    obj qr = ASK(lean_badge_qr), title = ASK(lean_badge_title), body = ASK(lean_badge_body), hint = ASK(lean_badge_hint);
-    const char *q = lean_string_cstr(qr);
-    int with_qr = *q != 0;
-    if (strcmp(q, shown_qr)) {
-        snprintf(shown_qr, sizeof shown_qr, "%s", q);
-        ui_clear();
-        if (title_label.ref) { // the old screen's handles
-            badge_obj_free(&title_label);
-            for (int i = 0; i < LINES; i++) {
-                badge_obj_free(&line_label[i]);
-            }
-        }
-        ui_label_opts big = {.size = with_qr ? 20 : 32, .color = COL_GREEN, .w = UI_W, .align = UI_CENTER};
-        ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
-        title_label = ui_label(0, with_qr ? 4 : 20, "", &big);
-        for (int i = 0; i < LINES; i++) {
-            line_label[i] = ui_label(0, (with_qr ? 164 : 72) + 18 * i, "", &text);
-        }
-        if (with_qr) {
-            ui_obj code = ui_qr((UI_W - 130) / 2, 30, 130, q);
-            badge_obj_free(&code);
+    for (; canvas_done < upto && canvas_done < 14; canvas_done++) {
+        const short *l = logo[canvas_done];
+        for (int k = 0; k < (div == 2 ? 9 : 4); k++) {
+            int n = div == 2 ? 3 : 2, dx = k % n, dy = k / n;
+            ui_canvas_line(canvas, l[0] / div + dx, l[1] / div + dy, l[2] / div + dx, l[3] / div + dy, BLUE);
         }
     }
-    ui_label_text(title_label, lean_string_cstr(title));
-    const char *p = lean_string_cstr(body);
-    for (int i = 0; i < (with_qr ? 2 : LINES); i++) {
+}
+
+// The 64 steps, 8 to a column: a column is one light.
+static void draw_steps(uint32_t upto)
+{
+    for (; canvas_done < upto; canvas_done++) {
+        ui_canvas_rect(canvas, (int)(canvas_done / 8) * 11, 77 - (int)(canvas_done % 8) * 11, 9, 9, BLUE);
+    }
+}
+
+static void build(uint32_t layout, const char *q)
+{
+    ui_clear();
+    if (title_label.ref) { // the old screen's handles
+        badge_obj_free(&title_label);
+        badge_obj_free(&canvas);
+        for (int i = 0; i < nlines; i++) {
+            badge_obj_free(&line_label[i]);
+        }
+    }
+    static const short title_y[] = {20, 150, 72, 26, 4}, text_y[] = {72, 158, 114, 6, 164};
+    ui_label_opts big = {.size = layout == TRACE || layout == QR ? 20 : 32, .color = BLUE, .w = UI_W, .align = UI_CENTER};
+    ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
+    title_label = ui_label(0, title_y[layout], "", &big);
+    nlines = layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 4 : 6;
+    for (int i = 0; i < nlines; i++) {
+        ui_label_opts mono = {.size = 12, .color = COL_DIM, .mono = 1};
+        line_label[i] = layout == TRACE && i ? ui_label(16, 58 + 17 * (i - 1), "", &mono)
+                                             : ui_label(0, text_y[layout] + 18 * i, "", &text);
+    }
+    canvas_done = 0;
+    if (layout == OPENING) {
+        canvas = ui_canvas((UI_W - 246) / 2, 44, 246, 88, 1, 0);
+    } else if (layout == HOME) {
+        canvas = ui_canvas((UI_W - 124) / 2, 16, 124, 44, 1, 0);
+        draw_logo(14, 4);
+    } else if (layout == TRACE) {
+        canvas = ui_canvas(216, 74, 88, 88, 1, 0);
+        for (int i = 0; i < 64; i++) {
+            ui_canvas_rect(canvas, i / 8 * 11, i % 8 * 11, 9, 9, 0xC9D6F5);
+        }
+    } else if (layout == QR) {
+        ui_obj code = ui_qr((UI_W - 130) / 2, 30, 130, q);
+        badge_obj_free(&code);
+    }
+}
+
+static void set_lines(int from, int to, const char *p)
+{
+    for (int i = from; i < to; i++) {
         char line[64];
         size_t n = strcspn(p, "\n"), k = n < sizeof line - 1 ? n : sizeof line - 1;
         memcpy(line, p, k);
@@ -82,12 +128,65 @@ static void draw(void)
             p++;
         }
     }
+}
+
+static void draw(void)
+{
+    obj qr = ASK(lean_badge_qr), title = ASK(lean_badge_title), body = ASK(lean_badge_body), hint = ASK(lean_badge_hint);
+    const char *q = lean_string_cstr(qr);
+    uint32_t layout = *q ? QR : ASK(lean_badge_layout), steps = ASK(lean_badge_steps);
+    if (layout != shown_layout || strcmp(q, shown_qr)) {
+        snprintf(shown_qr, sizeof shown_qr, "%s", q);
+        shown_layout = layout;
+        build(layout, q);
+    }
+    ui_label_text(title_label, layout == OPENING ? "" : lean_string_cstr(title));
+    set_lines(0, layout == TRACE ? 1 : nlines, lean_string_cstr(body));
+    if (layout == OPENING) {
+        draw_logo(steps * 14 / 64, 2);
+    } else if (layout == TRACE) {
+        obj trace = ASK(lean_badge_trace);
+        uint32_t at = ASK(lean_badge_trace_at);
+        // The last line has no room of its own: it takes the badge check's.
+        const char *t = lean_string_cstr(trace);
+        set_lines(1, nlines, t);
+        for (int i = 1; i < nlines; i++) {
+            ui_label_color(line_label[i], (uint32_t)i - 1 < at ? COL_TEXT : (uint32_t)i - 1 == at ? BLUE : COL_DIM);
+        }
+        draw_steps(steps);
+        lean_dec(trace);
+    }
     ui_hint(lean_string_cstr(hint));
     lean_dec(qr);
     lean_dec(title);
     lean_dec(body);
     lean_dec(hint);
     drawn = sys_millis();
+}
+
+// The 8 lights, as Lean says; only the ones that change are set.
+static void lights(void)
+{
+    static uint32_t was[LED_COUNT];
+    uint32_t v = ASK(lean_badge_lights), now = sys_millis() / 90;
+    for (uint32_t i = 0; i < LED_COUNT; i++) {
+        uint32_t c = 0;
+        if (v <= 64) {
+            uint32_t part = v > i * 8 ? v - i * 8 : 0;
+            c = part >= 8 ? 0x1440C0 : part ? 0x030A20 * (part / 3 + 1) : 0;
+        } else if (v == 100) {
+            uint32_t behind = (now - i) % LED_COUNT;
+            c = behind == 0 ? 0x1440C0 : behind == 1 ? 0x061440 : 0;
+        } else if (v == 101) {
+            c = 0x00B040;
+        } else if (v == 102) {
+            c = 0xB00000;
+        }
+        if (c != was[i]) {
+            was[i] = c;
+            led_hex((int)i, c);
+        }
+    }
 }
 
 static void next(void);
@@ -207,7 +306,7 @@ static void next(void)
             obj tx = ASK(lean_badge_tx);
             const uint8_t *t = lean_sarray_cptr(tx);
             size_t n = lean_sarray_size(tx);
-            if (n == 215 && crypto_verify(t + 69, t + 65, (uint32_t)(n - 65), t + 1) == 1) {
+            if (n > 65 && crypto_verify(t + 69, t + 65, (uint32_t)(n - 65), t + 1) == 1) {
                 call("sendTransaction");
             } else {
                 static const char bad[] = "refused The signature was wrong";
@@ -289,7 +388,11 @@ int32_t on_key(int32_t key, int32_t repeat)
 void on_tick(int32_t ms)
 {
     (void)ms;
-    if (!state || !ASK(lean_badge_busy)) {
+    if (!state) {
+        return;
+    }
+    lights();
+    if (!ASK(lean_badge_busy)) {
         return;
     }
     uint32_t t0 = sys_millis(), t;
@@ -300,7 +403,7 @@ void on_tick(int32_t ms)
     if (!ASK(lean_badge_busy) || ASK(lean_badge_seq) != asked) {
         printf("at %u ms, %u objects\n", (unsigned)t, (unsigned)rt_live_objects());
         next();
-    } else if (t - drawn >= 250) {
+    } else if (t - drawn >= 150) {
         draw();
     }
 }

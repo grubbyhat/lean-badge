@@ -156,19 +156,28 @@ structure Pay where
 def zero32 : ByteArray := Hex.decode "0000000000000000000000000000000000000000000000000000000000000000"
 
 /-- Signers and read-only counts, and how many addresses follow. -/
-def head : ByteArray := Hex.decode "01000103"
+def head : ByteArray := Hex.decode "01000204"
 
-/-- One instruction, for the system program: transfer this much from the first address to the second. -/
-def order (lamports : UInt64) : ByteArray := Fast.push64 (Hex.decode "01020200010c02000000") lamports
+/-- Solana's memo program, MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr. -/
+def memo : ByteArray := Hex.decode "054a535a992921064d24e87160da387c7c35b5ddbc92bb81e41fa8404105448d"
+#guard base58 memo == "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+
+/-- The second instruction: a note anyone can read on Solana. It moves nothing. -/
+def note : ByteArray := Hex.decode "030022" ++ "Signed in Lean 4 on a Solana badge".toUTF8
+#guard note.size == 37
+
+/-- Two instructions follow; the first, for the system program: transfer this much from the first address to the second. -/
+def order (lamports : UInt64) : ByteArray := Fast.push64 (Hex.decode "02020200010c02000000") lamports
 
 def message (payer to hash : ByteArray) (lamports : UInt64) : ByteArray :=
-  head ++ payer ++ to ++ zero32 ++ hash ++ order lamports
+  head ++ payer ++ to ++ zero32 ++ memo ++ hash ++ order lamports ++ note
 
 /-- Reads a message's own bytes: it pays exactly this much, from `payer`, to the wallet on screen, and
-does nothing else. -/
+does nothing else but leave the note. -/
 def saysWhatIsShown (m payer : ByteArray) (p : Pay) : Bool :=
-  m.size == 150 && Fast.slice m 0 4 == head && Fast.slice m 4 36 == payer && Fast.slice m 36 68 == p.to
-    && Fast.slice m 68 100 == zero32 && Fast.slice m 132 150 == order p.lamports
+  m.size == 219 && Fast.slice m 0 4 == head && Fast.slice m 4 36 == payer && Fast.slice m 36 68 == p.to
+    && Fast.slice m 68 100 == zero32 && Fast.slice m 100 132 == memo
+    && Fast.slice m 164 182 == order p.lamports && Fast.slice m 182 219 == note
 
 /-- The bytes to sign, or nothing. Signing starts only from here. -/
 def approve (payer hash : ByteArray) (p : Pay) : Option ByteArray :=

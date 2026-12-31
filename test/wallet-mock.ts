@@ -39,6 +39,7 @@ const dave = pubOf(sha('dave')), hash = sha('a recent block');
 const store = new Map<string, any>();
 let typed = '', chain: Record<string, Buffer> = {}, sent: string[] = [], asked: any[] = [], plan = { send: 'ok', status: 'confirmed', err: null as any, balance: '5000000000' as any };
 let log: string[] = [];
+const leds = new Map<string, string>();
 const print = console.log;
 console.log = (...a: any[]) => { log.push(a.join(' ')); print(...a); };
 
@@ -46,6 +47,7 @@ export function install(c: any) {
   c.api['storage.get'] = c.fn((a: any) => [store.get(c.str(a[0])) ?? c.NIL]);
   c.api['storage.set'] = c.fn((a: any) => (store.set(c.str(a[0]), a[1]), []));
   if (!FRESH) store.set('wallet', c.s(seed.toString('hex')));
+  for (const n of ['led.set', 'led.hex']) { const real = c.api[n]; if (real) c.api[n] = c.fn((a: any) => (leds.set(JSON.stringify(c.v2js(a[0])), a.slice(1).map((x: any) => c.v2js(x)).join()), real.js(a))); }
   c.api['ui.input'] = c.fn((a: any) => (c.later(a[2], [typed], 'input'), []));
   c.api['crypto.verify'] = c.fn((a: any) => {
     const [k, m, s] = a.map((x: any) => Buffer.from(x.v));
@@ -82,7 +84,7 @@ export function script(c: any) {
   const check = (to: Uint8Array, lamports: number) => {
     if (sent.length !== 1) return bad(`${sent.length} transactions sent`);
     const l = Buffer.alloc(8); l.writeBigUInt64LE(BigInt(lamports));
-    const msg = Buffer.concat([Buffer.from('01000103', 'hex'), pubOf(seed), to, ZERO, hash, Buffer.from('01020200010c02000000', 'hex'), l]);
+    const msg = Buffer.concat([Buffer.from('01000204', 'hex'), pubOf(seed), to, ZERO, dec58('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'), hash, Buffer.from('02020200010c02000000', 'hex'), l, Buffer.from([3, 0, 34]), Buffer.from('Signed in Lean 4 on a Solana badge')]);
     const tx = Buffer.concat([Buffer.of(1), sign(null, msg, keyOf(seed)), msg]).toString('base64');
     if (sent[0] !== tx) bad(`wrong transaction\n  app  ${sent[0]}\n  want ${tx}`);
   };
@@ -111,7 +113,8 @@ export function script(c: any) {
     if (JSON.stringify(got) !== JSON.stringify(p)) bad(`looked in the wrong places\n  app  ${got}\n  want ${p}`);
     want(n + '.sns', enc58(dave).slice(0, 22), enc58(dave).slice(22));
     key('up'); key('select'); want('Send 0.002 SOL?'); none(); key('select');
-    check(dave, 2000000); want('Sent 0.002 SOL', 'https://solscan.io/tx/'); key('select'); done();
+    check(dave, 2000000); want('Lean is signing', 'Signing.Chain.step  64/64', 'Signed by Lean', 'Sent 0.002 SOL', 'https://solscan.io/tx/');
+    if (leds.size !== 8 || new Set(leds.values()).size !== 1 || [...leds.values()][0] !== String(0x00b040)) bad('lights are not all green: ' + [...leds]); key('select'); done();
   }
   begin('pay an address'); typed = enc58(dave); key('select'); key('select'); key('select'); check(dave, 1000000); want('Sent 0.001 SOL'); key('select'); done();
   begin('backing out sends nothing'); key('select'); key('select'); key('back'); key('back'); none(); done();

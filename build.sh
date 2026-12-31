@@ -21,6 +21,8 @@ inc="$(lean --print-prefix)/include/lean"
 cp "$inc/version.h" out/app/lean/
 # Without its comments (but the licence): the store takes at most 1 MB of source.
 bun -e 'const s=await Bun.file(process.argv[1]).text(); const l=s.match(/\/\*[\s\S]*?\*\//)[0]; console.log(l+"\n"+s.replace(/\/\*[\s\S]*?\*\//g,"").replace(/^[ \t]*\/\/.*$/gm,"").replace(/\n{2,}/g,"\n"))' "$inc/lean.h" > out/app/lean/lean.h
+# Shorter names for the compiler's temporaries, for the same limit.
+sed -i -E 's/\bv___x_([0-9]+)_\b/x\1/g' out/app/*_lean.c
 cp -r out/app out/checked
 sed -i '/#define NDEBUG/d' out/checked/lean/config.h
 failed() { grep -hE 'error|undefined' out/app.txt out/checked.txt | sed 's/.*undefined/undefined/' | sort | uniq -c; exit 1; }
