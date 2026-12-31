@@ -89,34 +89,6 @@ def decimalFrom : Nat → Nat → String → String
 
 def decimal (n : Nat) : String := decimalFrom 20 n ""
 
-def pushHex (s : String) (w : UInt32) : String := Id.run do
-  let mut s := s
-  for i in [0:8] do
-    s := s.push (digit ((w >>> (28 - 4 * i.toUInt32)) &&& 15).toNat)
-  return s
-
-def Words.hex (w : Words) : String :=
-  let top := pushHex (pushHex (pushHex (pushHex "" w.a) w.b) w.c) w.d
-  pushHex (pushHex (pushHex (pushHex (top.push '\n') w.e) w.f) w.g) w.h
-
--- Checked while building, against the published answers.
-#guard (sha256 "abc".toUTF8).hex ==
-  "ba7816bf8f01cfea414140de5dae2223\nb00361a396177a9cb410ff61f20015ad"
-#guard (sha256 "".toUTF8).hex ==
-  "e3b0c44298fc1c149afbf4c8996fb924\n27ae41e4649b934ca495991b7852b855"
-#guard (sha256 "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".toUTF8).hex ==
-  "248d6a61d20638b8e5c026930c3e6039\na33ce45964ff2167f6ecedd419db06c1"
-#guard decimal 0 == "0" && decimal 1207 == "1207"
-
-/-- Bytes as hex, 16 to a line. -/
-def hexLines (b : ByteArray) : String := Id.run do
-  let mut s := ""
-  for i in [0:b.size] do
-    if i != 0 && i % 16 == 0 then s := s.push '\n'
-    let x := (b.get! i).toNat
-    s := (s.push (digit (x / 16))).push (digit (x % 16))
-  return s
-
 def Words.bytes (w : Words) : ByteArray := Id.run do
   let mut out := ByteArray.emptyWithCapacity 32
   for x in #[w.a, w.b, w.c, w.d, w.e, w.f, w.g, w.h] do

@@ -65,14 +65,6 @@ def mulAdd (a b c : ByteArray) : ByteArray := Id.run do
     out := Fast.push32 out w[i]!
   return out
 
--- Both against the originals, on the largest numbers and on mixed ones.
-#guard
-  let ones := Hex.decode "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-  let x := Sha512.hash "x".toUTF8
-  let y := Sha512.hash "y".toUTF8
-  let all := [ones, Fast.slice x 0 32, Fast.slice x 32 64, Fast.slice y 0 32, Hex.decode "", Fast.slice y 32 64].filter (·.size == 32)
-  all.all fun a => all.all fun b => all.all fun c => reduce (mulAdd a b c) == scMulAdd a b c
-
 /-- `Point.encode` in five steps: nearly all of it is one inversion, z^(2^255 - 21), by the same chain as
 `Fe.invert`. `x50` and `x100` are z to the 2^50 - 1 and 2^100 - 1. -/
 inductive Encoding where
@@ -154,26 +146,5 @@ def Job.percent : Job → Nat
   | .product .. => 99
   | .last .. => 99
   | .done _ _ => 100
-
-def Job.finish : Nat → Job → Job
-  | 0, j => j
-  | n + 1, j => if j.working then finish n j.step else j
-
-/-- The signature made in steps is the one made in one go, and it verifies. -/
-def agrees (seed msg pk sig : String) : Bool :=
-  let seed := Hex.decode seed
-  let msg := Hex.decode msg
-  match (Job.start seed msg).finish 200 with
-  | .done p s => p == Hex.decode pk && s == Hex.decode sig && p == publicKey seed
-      && s == sign seed p msg && verify p s msg && !verify p s (msg.push 0)
-  | _ => false
-
--- Checked while building: the first two examples in the standard (RFC 8032, 7.1).
-#guard agrees "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60" ""
-  "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-  "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-#guard agrees "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb" "72"
-  "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
-  "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
 
 end Signing

@@ -114,7 +114,7 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
       match number t with
       | some b => { s with balance := some b, note := "" }
       | none => { s with note := "Solana's answer made no sense" }
-    else { s with note := textOf t }
+    else { s with note := if t == "denied".toUTF8 then "Needs a test run on Solana's badge site" else textOf t }
   | .asking name =>
     if !ok then s.go (.failed (textOf t))
     else match ownerFrom (lines t) with

@@ -364,11 +364,6 @@ def decode (b : ByteArray) : Option Point :=
     else none
   else none
 
-/-- A point whose order divides 8. -/
-def isSmallOrder (p : Point) : Bool :=
-  let q := dbl (dbl (dbl p))
-  Fe.isZero q.x && Fe.eq q.y q.z
-
 /-- Multiples 0P .. 15P, for 4-bit windowed scalar multiplication. -/
 def table (p : Point) : Array Point := Id.run do
   let mut t : Vector Point 16 := Vector.replicate 16 identity
@@ -396,38 +391,6 @@ def nibble (s : ByteArray) (i : Nat) : Nat := ((Fast.byte s (i / 2) >>> (4 * (i 
 
 theorem nibble_lt (s : ByteArray) (i : Nat) : nibble s i < 16 := below16 _
 
-/-- `[s]P + [k]Q` with one shared doubling chain (Straus' trick), given the
-window tables of P and Q. Scalars are 32 little-endian bytes. -/
-def doubleScalarMul (s : ByteArray) (tp : Array Point) (k : ByteArray) (tq : Array Point) : Point := Id.run do
-  let mut r := Point.identity
-  if h : tp.size = 16 ∧ tq.size = 16 then
-    for i in [0:64] do
-      let j := 63 - i
-      r := Point.dbl (Point.dbl (Point.dbl (Point.dbl r)))
-      let ns := nibble s j
-      let nk := nibble k j
-      have : ns < tp.size := by have := nibble_lt s j; omega
-      have : nk < tq.size := by have := nibble_lt k j; omega
-      if ns != 0 then
-        r := Point.add r tp[ns]
-      if nk != 0 then
-        r := Point.add r tq[nk]
-  return r
-
-/-- `[s]B` for the base point. -/
-def scalarMulBase (s : ByteArray) : Point := Id.run do
-  let t := baseTable
-  let mut r := Point.identity
-  if h : t.size = 16 then
-    for i in [0:64] do
-      let j := 63 - i
-      r := Point.dbl (Point.dbl (Point.dbl (Point.dbl r)))
-      let ns := nibble s j
-      have : ns < t.size := by have := nibble_lt s j; omega
-      if ns != 0 then
-        r := Point.add r t[ns]
-  return r
-
 -- ------------------------------------------------------------------ scalars
 --
 -- The group order L = 2^252 + 27742317777372353535851937790883648493,
@@ -447,90 +410,7 @@ def geL (r0 r1 r2 r3 : UInt64) : Bool :=
 def words (r0 r1 r2 r3 : UInt64) : ByteArray :=
   Fast.push64 (Fast.push64 (Fast.push64 (Fast.push64 (ByteArray.emptyWithCapacity 32) r0) r1) r2) r3
 
-/-- Reduces a little-endian integer of any length modulo L, one bit at a time. -/
-def scReduce (h : ByteArray) : ByteArray := Id.run do
-  let mut r0 : UInt64 := 0
-  let mut r1 : UInt64 := 0
-  let mut r2 : UInt64 := 0
-  let mut r3 : UInt64 := 0
-  -- most significant bit first: the bytes from the last, each from its top bit
-  for hk : k in [0:h.size] do
-    have : k < h.size := hk.upper
-    have : h.size - 1 - k < h.size := by omega
-    let byte := h[h.size - 1 - k]
-    for j in [0:8] do
-      let b := ((byte >>> (7 - j).toUInt8) &&& 1).toUInt64
-      -- r := 2r + b   (r < L < 2^253, so this fits in 256 bits)
-      r3 := (r3 <<< 1) ||| (r2 >>> 63)
-      r2 := (r2 <<< 1) ||| (r1 >>> 63)
-      r1 := (r1 <<< 1) ||| (r0 >>> 63)
-      r0 := (r0 <<< 1) ||| b
-      if geL r0 r1 r2 r3 then
-        -- r := r - L, with borrows
-        let b0 : UInt64 := if r0 < l0 then 1 else 0
-        let t1 := r1 - l1
-        let b1 : UInt64 := if r1 < l1 || t1 < b0 then 1 else 0
-        let b2 : UInt64 := if r2 < b1 then 1 else 0
-        r0 := r0 - l0
-        r1 := t1 - b0
-        r2 := r2 - b1
-        r3 := r3 - l3 - b2
-  return words r0 r1 r2 r3
-
-/-- A canonical scalar is one already reduced modulo L. -/
-def scIsCanonical (s : ByteArray) : Bool :=
-  !(geL (Fast.le64 s 0) (Fast.le64 s 8) (Fast.le64 s 16) (Fast.le64 s 24))
-
-/-- `(a * b + c) mod L` for 32-byte little-endian scalars. -/
-def scMulAdd (a b c : ByteArray) : ByteArray := Id.run do
-  if h : a.size ≥ 32 ∧ b.size ≥ 32 ∧ c.size ≥ 32 then
-    -- schoolbook product over bytes: column sums stay far below 2^64
-    let mut acc : Vector UInt64 65 := Vector.replicate 65 0
-    for hi : i in [0:32] do
-      have : i < 32 := hi.upper
-      for hj : j in [0:32] do
-        have : j < 32 := hj.upper
-        have : i + j < 65 := by omega
-        have : i < a.size := by omega
-        have : j < b.size := by omega
-        acc := acc.set (i + j) (acc[i + j] + a[i].toUInt64 * b[j].toUInt64)
-    for hi : i in [0:32] do
-      have : i < 65 := by have : i < 32 := hi.upper; omega
-      have : i < c.size := by have : i < 32 := hi.upper; omega
-      acc := acc.set i (acc[i] + c[i].toUInt64)
-    let mut out := ByteArray.emptyWithCapacity 64
-    let mut carry : UInt64 := 0
-    for hi : i in [0:64] do
-      have : i < 65 := by have : i < 64 := hi.upper; omega
-      let v := acc[i] + carry
-      out := out.push v.toUInt8
-      carry := v >>> 8
-    return scReduce out
-  else
-    return ByteArray.emptyWithCapacity 0
-
 -- ---------------------------------------------------------------- signatures
-
-/-- Strict Ed25519 verification of `sig` (64 bytes) over `msg` under `pk` (32 bytes). -/
-def verify (pk sig msg : ByteArray) : Bool := Id.run do
-  if pk.size != 32 || sig.size != 64 then
-    return false
-  let rBytes := Fast.slice sig 0 32
-  let sBytes := Fast.slice sig 32 64
-  if !(scIsCanonical sBytes) then
-    return false
-  match Point.decode pk with
-  | none => return false
-  | some a =>
-    match Point.decode rBytes with
-    | none => return false
-    | some r =>
-      if Point.isSmallOrder a || Point.isSmallOrder r then
-        return false
-      let k := scReduce (Sha512.hash (rBytes ++ pk ++ msg))
-      -- accept iff [S]B - [k]A encodes to R
-      let rr := doubleScalarMul sBytes baseTable k (Point.table (Point.neg a))
-      return Point.encode rr == rBytes
 
 /-- The secret scalar and nonce prefix derived from a 32-byte seed. -/
 def expandSeed (seed : ByteArray) : ByteArray × ByteArray :=
@@ -539,17 +419,5 @@ def expandSeed (seed : ByteArray) : ByteArray × ByteArray :=
   let a := words (Fast.le64 h 0 &&& 0xFFFFFFFFFFFFFFF8) (Fast.le64 h 8) (Fast.le64 h 16)
     ((Fast.le64 h 24 &&& 0x7FFFFFFFFFFFFFFF) ||| 0x4000000000000000)
   (a, Fast.slice h 32 64)
-
-/-- The 32-byte public key for a 32-byte seed. -/
-def publicKey (seed : ByteArray) : ByteArray :=
-  Point.encode (scalarMulBase (expandSeed seed).1)
-
-/-- Signs `msg`; `pk` must be `publicKey seed`. Returns the 64-byte signature. -/
-def sign (seed pk msg : ByteArray) : ByteArray :=
-  let (a, pref) := expandSeed seed
-  let r := scReduce (Sha512.hash (pref ++ msg))
-  let rEnc := Point.encode (scalarMulBase r)
-  let k := scReduce (Sha512.hash (rEnc ++ pk ++ msg))
-  rEnc ++ scMulAdd k a r
 
 end Ed25519
