@@ -168,15 +168,12 @@ static void draw(void)
 static void lights(void)
 {
     static uint32_t was[LED_COUNT];
-    uint32_t v = ASK(lean_badge_lights), now = sys_millis() / 180;
+    uint32_t v = ASK(lean_badge_lights), now = sys_millis() / 300;
     for (uint32_t i = 0; i < LED_COUNT; i++) {
         uint32_t c = 0;
-        if (v <= 64) {
-            uint32_t part = v > i * 8 ? v - i * 8 : 0;
-            c = part >= 8 ? 0x03091C : part ? 0x01030A : 0;
-        } else if (v == 100) {
+        if (v == 100) {
             uint32_t behind = (now - i) % LED_COUNT;
-            c = behind == 0 ? 0x03091C : behind == 1 ? 0x01030A : 0;
+            c = behind == 0 ? 0x020614 : behind == 1 ? 0x010208 : 0;
         } else if (v == 101) {
             c = 0x001A09;
         } else if (v == 102) {

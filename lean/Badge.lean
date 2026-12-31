@@ -239,11 +239,10 @@ def layout (s : State) : UInt32 :=
   | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
   | _ => 0
 
-/-- The lights: 0 to 64 fills them, 100 runs a light round, 101 all green, 102 all red, 103 off. -/
+/-- The lights: 100 runs one dim light slowly round, 101 all green, 102 all red, 103 off. -/
 def lights (s : State) : UInt32 :=
   match s.screen with
-  | .opening _ | .signing .. => (chainDone s).toUInt32
-  | .hashing _ | .finding .. | .asking .. | .checking .. | .signed .. | .sending .. | .waiting .. => 100
+  | .opening _ | .signing .. | .hashing _ | .finding .. | .asking .. | .checking .. | .signed .. | .sending .. | .waiting .. => 100
   | .sent .. => 101
   | .failed _ => 102
   | _ => 103
@@ -258,7 +257,8 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .about => "Made with Lean"
   | .typing => "Who to pay"
-  | .finding .. | .asking .. | .checking .. => "Looking them up"
+  | .finding .. | .asking .. => "Finding wallet"
+  | .checking .. => "Checking wallet"
   | .amount p _ => sol p.lamports ++ " SOL"
   | .confirm p _ => "Send " ++ sol p.lamports ++ " SOL?"
   | .hashing _ | .signing .. => "Lean is signing"
