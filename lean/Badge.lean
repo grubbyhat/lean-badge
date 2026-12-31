@@ -203,8 +203,16 @@ theorem run_counts (es : List Event) (s : State) :
   | nil => rfl
   | cons e es ih =>
     cases e with
-    | press k => simp [ih, step, Event.isPress]; omega
-    | work => simp [ih, step, Event.isPress]
+    | press k =>
+      show (es.foldl step (step s (.press k))).presses
+        = s.presses + (Event.press k :: es.filter Event.isPress).length
+      rw [ih]
+      simp only [step, List.length_cons]
+      omega
+    | work =>
+      show (es.foldl step (step s .work)).presses = s.presses + (es.filter Event.isPress).length
+      rw [ih]
+      rfl
 
 /-- Whatever is pressed, in whatever order, signing or not, the number on screen is the number of presses. -/
 theorem count_is_right (es : List Event) :
