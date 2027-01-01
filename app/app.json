@@ -1,7 +1,7 @@
 {
   "id": "lean",
   "name": "Lean",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "author": "@grubbyhat",
   "summary": "Rebuild Solana shreds and sign SOL payments in Lean 4.",
   "icon": "charge",

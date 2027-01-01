@@ -130,7 +130,7 @@ def Entry.pay (e : Entry) : Pay :=
   ⟨e.name, to, base58 to, Fast.le64 e.tx 239⟩
 
 def start (seed saved : ByteArray) : State :=
-  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0, Array.mkEmpty 8, ByteArray.emptyWithCapacity 0, saved⟩
+  ⟨none, none, "", .opening (Signing.Job.start seed (ByteArray.emptyWithCapacity 0)), "", "", 0, Array.mkEmpty 8, ByteArray.emptyWithCapacity 0, saved, 0⟩
 
 /-- Reads one more line of the saved list. -/
 def State.unpack (s : State) : State := Id.run do
@@ -209,7 +209,8 @@ def press (s : State) (k : UInt32) : State :=
     else if k == 1 then { s with screen := .home (if i < 4 then i + 1 else i) }
     else if k == 3 then homeAt s i
     else if k == 4 then
-      if i == 0 then s.ask (.benchmark true "") "wifiBlock" ""
+      if i == 0 && s.sourceMode == 1 then s.ask (.benchmark false "") "block" ""
+      else if i == 0 then s.ask (.benchmark true "") "wifiBlock" ""
       else if i == 1 then s.ask .typing "input" "" else if i == 2 then s.go (.history 0)
       else if i == 3 then s.go (.programs 0) else s.go .receive
     else s
@@ -217,14 +218,14 @@ def press (s : State) (k : UInt32) : State :=
   | .programs i =>
     if k == 5 then homeAt s 3
     else if k == 0 then { s with screen := .programs (i - 1) }
-    else if k == 1 then { s with screen := .programs (if i < 4 then i + 1 else i) }
+    else if k == 1 then { s with screen := .programs (if i < 3 || (i == 3 && s.sourceMode == 2) then i + 1 else i) }
     else if k == 4 && i == 4 then s.ask (.benchmark false "") "block" ""
     else if k == 4 && i == 3 then s.ask (.link "") "live" ""
     else if k == 4 && i == 2 then s.go (.vaultTestRun (vaultTest false) true)
     else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
     else s
   | .benchmark wifi result =>
-    if k == 5 then (if wifi then homeAt s 0 else s.go (.programs 4))
+    if k == 5 then (if wifi || s.sourceMode == 1 then homeAt s 0 else s.go (.programs 4))
     else if k == 4 && !result.isEmpty then s.ask (.benchmark wifi "") (if wifi then "wifiBlock" else "block") "" else s
   | .link why =>
     if k == 5 then s.go (.programs 3)
@@ -496,14 +497,14 @@ def title (s : State) : String :=
 def body (s : State) : String :=
   match s.screen with
   | .opening job => "Lean is opening your wallet\n" ++ decimal (job.percent * 2) ++ "%"
-  | .home _ => "Live Block\nSend SOL\nHistory\nPrograms\nReceive"
+  | .home _ => (if s.sourceMode == 1 then "Block Replay" else "Live Block") ++ "\nSend SOL\nHistory\nPrograms\nReceive"
   | .receive => twoLines (myText s)
   | .history _ => if s.sent.isEmpty then "Nothing sent yet" else Id.run do
       let mut t := ""
       for e in s.sent do
         t := t ++ e.amount ++ "\n"
       return t
-  | .programs _ => "Counter\nVault\nVault Address\nShred Recovery\nBlock Replay"
+  | .programs _ => "Counter\nVault\nVault Address\nShred Recovery" ++ (if s.sourceMode == 2 then "\nBlock Replay" else "")
   | .benchmark wifi t => if !t.isEmpty then t else if wifi then "Solana mainnet   /   Wi-Fi\nWaiting for a new block" else "Slot 488744004   /   Recorded\nReading block"
   | .link why => if !why.isEmpty then why else "Loading mainnet shreds\nHolding back 4 for comparison"
   | .recovery r =>
@@ -531,10 +532,10 @@ def body (s : State) : String :=
 
 def hint (s : State) : String :=
   match s.screen with
-  | .home 0 => "SELECT rebuild a live Solana block"
+  | .home 0 => if s.sourceMode == 1 then "SELECT rebuild a recorded block" else "SELECT rebuild a live Solana block"
   | .home _ => if !s.note.isEmpty then s.note else "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
-  | .programs 3 => "SELECT recover one live shred set"
+  | .programs 3 => if s.sourceMode == 1 then "SELECT replay one shred set" else "SELECT recover one live shred set"
   | .programs 4 => "SELECT rebuild a recorded block"
   | .programs _ => "SELECT run it   CANCEL back"
   | .benchmark wifi t => if t.isEmpty then "CANCEL stop" else if wifi then "SELECT fresh block   CANCEL back" else "SELECT repeat   CANCEL back"
@@ -560,7 +561,7 @@ def qr (s : State) : String :=
   | .sent _ sig | .unsure _ sig => "https://solscan.io/tx/" ++ sig
   | _ => ""
 
-@[export lean_badge_start] def startC (seed saved : ByteArray) : State := start seed saved
+@[export lean_badge_start] def startC (seed saved : ByteArray) (mode : UInt32) : State := { start seed saved with sourceMode := mode }
 @[export lean_badge_press] def pressC (s : State) (key : UInt32) : State := step s (.key key)
 @[export lean_badge_typed] def typedC (s : State) (t : ByteArray) : State := step s (.typed t)
 @[export lean_badge_cancelled] def cancelledC (s : State) : State := step s .cancelled

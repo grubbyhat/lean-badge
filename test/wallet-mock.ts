@@ -146,7 +146,7 @@ export function script(c: any) {
   begin('payments from before'); key('down'); key('select'); want('0.003 SOL to kept.sns', '0.003 SOL to ' + enc58(Buffer.alloc(32, 2)).slice(0, 16) + '...'); key('back'); key('up'); done();
   begin('own address as a QR code'); key('down'); key('down'); key('down'); key('select'); want('solana:' + enc58(pubOf(seed)), enc58(pubOf(seed)).slice(0, 22), enc58(pubOf(seed)).slice(22)); key('back'); key('up'); key('up'); key('up'); done();
 
-  begin('run the counter'); key('down'); key('down'); key('select'); want('Counter','Block Replay'); key('select'); settle(); settle();
+  begin('run the counter'); key('down'); key('down'); key('select'); want('Counter','Shred Recovery'); key('select'); settle(); settle();
   want('Add one', 'Counter: success', '42'); key('select'); settle(); settle(); want('43'); key('back'); none(); done();
   begin('run the vault'); key('down'); key('select'); settle(); settle(); settle(); want('Did the owner sign?', 'Is there enough inside?', 'Vault 5   Dave 0', 'Vault 3   Dave 2', 'Vault: success');
   key('select'); settle(); settle(); settle(); want('Vault 1   Dave 4'); log = []; key('select'); settle(); settle(); settle(); want('Not enough inside', 'Vault said no', 'Vault 1   Dave 4'); done();
@@ -168,10 +168,10 @@ export function script(c: any) {
   key('right'); want('32 / 32 bytes match'); key('back');
   if (asked.length) bad('offline test made an RPC request');
   done();
-  begin('visible Shred Recovery and Block Replay entries');
+  begin('fresh install shows Shred Recovery without a missing benchmark');
   key('down'); key('down');
-  want('Shred Recovery', 'Block Replay');
-  key('select'); want('Recording missing or incomplete'); key('back'); key('up');
+  want('Shred Recovery');
+  if (log.join('').includes('Block Replay')) bad('missing benchmark offered');
   if (/USB sample|Live Solana|Recover mainnet shreds/.test(log.join(' '))) bad('extra recovery menu entry');
   streamMode='wait'; key('select'); want('Waiting for the raw feed');
   streamMode='busy'; key('select'); want('Relay busy');

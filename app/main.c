@@ -11,7 +11,7 @@
 
 typedef lean_object *obj;
 extern obj initialize_Badge(uint8_t builtin);
-extern obj lean_badge_start(obj seed, obj saved);
+extern obj lean_badge_start(obj seed, obj saved, uint32_t mode);
 extern uint8_t lean_badge_slow(obj state);
 extern obj lean_badge_press(obj state, uint32_t key);
 extern obj lean_badge_typed(obj state, obj text);
@@ -44,6 +44,7 @@ static ui_obj title_label, line_label[LINES], canvas;
 static char shown_qr[128], kind[16];
 static uint32_t asked, drawn, shown_layout = 99, canvas_done;
 static int nlines;
+static uint32_t source_mode;
 
 #define ASK(f) (lean_inc(state), f(state))
 
@@ -114,8 +115,8 @@ static void menu_build(uint32_t layout)
     ui_label_opts sub={.size=14,.color=COL_DIM,.w=176,.align=UI_RIGHT};
     title_label=ui_label(124,10,"",&sub);
     ui_label_opts item={.size=20,.color=COL_TEXT,.w=230,.align=UI_LEFT};
-    nlines=5;
-    for(int i=0;i<5;i++)line_label[i]=ui_label(54,41+32*i,"",&item);
+    nlines=layout==PROGRAMS && source_mode!=2 ? 4 : 5;
+    for(int i=0;i<nlines;i++)line_label[i]=ui_label(54,41+32*i,"",&item);
     canvas_done=99;
 }
 
@@ -229,8 +230,8 @@ static void draw(void)
     if(layout==HOME || layout==PROGRAMS){
         uint32_t at=ASK(lean_badge_trace_at);
         if(canvas_done==99){
-            for(unsigned i=0;i<5;i++)menu_row(layout,i,i==at);
-        } else if(at!=canvas_done && at<5){
+            for(int i=0;i<nlines;i++)menu_row(layout,i,i==at);
+        } else if(at!=canvas_done && at<(unsigned)nlines){
             menu_row(layout,canvas_done,0);
             menu_row(layout,at,1);
         }
@@ -465,7 +466,12 @@ void on_start(void)
     }
     static char saved[4096]; // the payments sent before
     int32_t have = storage_get_str("sent", saved, sizeof saved);
-    state = lean_badge_start(bytes(seed, 32), bytes(saved, have > 0 ? strlen(saved) : 0));
+    char marker[100];
+    int is_demo=fs_read("relay.txt",marker,sizeof marker)==6 && !memcmp(marker,"replay",6);
+    source_mode=is_demo ? 1 :
+        (fs_size("slot0.bin")==8*GROUP_BYTES && fs_size("slot1.bin")==8*GROUP_BYTES &&
+         fs_size("slot2.bin")==8*GROUP_BYTES && fs_size("slot3.bin")==5*GROUP_BYTES ? 2 : 0);
+    state = lean_badge_start(bytes(seed, 32), bytes(saved, have > 0 ? strlen(saved) : 0),source_mode);
     memset(seed, 0, sizeof seed);
     memset(again, 0, sizeof again);
     memset(hex, 0, sizeof hex);
