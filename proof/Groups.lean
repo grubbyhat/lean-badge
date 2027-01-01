@@ -147,7 +147,25 @@ theorem complete (he : Encoded d rows) (fixed : Rows) (hc : correct d fixed)
 
 def rebuild (rows : Rows) := ticks 48 (Slot.start rows)
 
-def selectRow (g : Slot.Group) (i : Nat) :=
+-- The host stops at count four. A completed group is an absorbing state,
+-- so even an earlier stop with that count agrees with the 48-step result.
+theorem stopped {rows : Rows} {n : Nat} (hn : n ≤ 48)
+    (done : (ticks n (Slot.start rows)).fixed.size = 4) :
+    ticks n (Slot.start rows) = rebuild rows := by
+  let g := ticks n (Slot.start rows)
+  have stay : Slot.advance g = g := by
+    have h : g.fixed.size = 4 := done
+    unfold Slot.advance
+    simp only [h, beq_self_eq_true, ↓reduceIte] <;> rfl
+  have same (m : Nat) : ticks m g = g := by
+    induction m with
+    | zero => rfl
+    | succ m ih => rw [ticks, stay, ih]
+  unfold rebuild
+  rw [show 48 = n + (48 - n) by omega, ticks_add]
+  exact (same _).symm
+
+abbrev selectRow (g : Slot.Group) (i : Nat) :=
   if i < 3 then g.fixed[i]! else if i == 31 then g.fixed[3]! else g.rows[i-3]!
 
 theorem group_exact (he : Encoded d rows) :

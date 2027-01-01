@@ -5,7 +5,7 @@ set_option maxRecDepth 4096
 
 abbrev DataRows := Nat → ByteArray
 
-def lengthField (row : ByteArray) := (row.get! 22).toNat + (row.get! 23).toNat * 256
+abbrev lengthField (row : ByteArray) := (row.get! 22).toNat + (row.get! 23).toNat * 256
 
 -- Each protected data row omits the 64-byte signature. Only bytes 88..size
 -- of the original shred belong to the block, never header bytes or padding.
@@ -20,7 +20,7 @@ def original (d : Nat → DataRows) : Nat → Array UInt8
   | 0 => #[]
   | n+1 => original d n ++ payload (d n) 32
 
-def invalid (row : ByteArray) (slot : UInt32) (base last i : Nat) : Bool :=
+abbrev invalid (row : ByteArray) (slot : UInt32) (base last i : Nat) : Bool :=
   let size := lengthField row
   let flags := (row.get! 21).toNat
   row.size != 987 || row.get! 0 != 0x96 || Fast.le64 row 1 != slot.toUInt64 ||
@@ -64,7 +64,7 @@ theorem original_le (d : Nat → DataRows) {i j : Nat} (h : i ≤ j) :
 
 abbrev State := Option ByteArray × ByteArray
 
-def appendStep (g : Slot.Group) (group slot groups total : UInt32)
+abbrev appendStep (g : Slot.Group) (group slot groups total : UInt32)
     (i : Nat) (z : State) : Id (ForInStep State) :=
   let row := selectRow g i
   let size := lengthField row
@@ -88,9 +88,10 @@ theorem assembly_loop (g : Slot.Group) (out : ByteArray) (group slot groups tota
   unfold badCount at ok
   unfold Slot.assemble
   simp only [ok, Bool.false_eq_true, ↓reduceIte]
-  unfold finish appendStep invalid lengthField selectRow
-  dsimp only
-  rfl
+  generalize (forIn [:32] (none,out) (appendStep g group slot groups total) : Id State) = z
+  change State at z
+  rcases z with ⟨tag, res⟩
+  cases tag <;> rfl
 
 structure Headers (d : DataRows) (group slot groups : UInt32) : Prop where
   valid : ∀ i, i < 32 → invalid (d i) slot (group.toNat*32) (groups.toNat*32-1) i = false
