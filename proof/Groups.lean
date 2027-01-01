@@ -1,6 +1,6 @@
 import Bytes
 namespace Reconstruction
-set_option maxHeartbeats 2000000
+set_option maxHeartbeats 450000
 set_option maxRecDepth 4096
 
 abbrev Rows := Array ByteArray
@@ -164,15 +164,11 @@ theorem group_exact (he : Encoded d rows) :
   · next h =>
     rw [hc i (by omega)]
     simp [target, show i ≠ 3 by omega]
-  split
-  · next h =>
-    have e : i = 31 := by simpa using h
-    subst i
+  by_cases hne : i = 31
+  · subst i
+    rw [ite_eq_left (by decide : (31 == (31 : Nat)) = true)]
     exact hc 3 (by omega)
-  have hne : i ≠ 31 := by
-    intro h
-    have yes : (i == 31) = true := by simp [h]
-    contradiction
+  rw [ite_eq_right (by simpa using hne : ¬ (i == 31) = true)]
   have hlt : i-3 < 28 := by omega
   have eq : i-3+3 = i := by omega
   apply bytes_eq _ _ ((he.size (i-3) (by omega)).trans (he.width i hi).symm)
