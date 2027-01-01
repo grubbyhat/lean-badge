@@ -20,7 +20,7 @@ def powers : ByteArray := Id.run do
 def logs : ByteArray := Id.run do
   let mut t := ByteArray.emptyWithCapacity 256
   for _ in [0:256] do t := t.push 0
-  for i in [0:255] do t := t.set! powers[i]!.toNat i.toUInt8
+  for i in [0:255] do t := t.set! (powers.get! (i)).toNat i.toUInt8
   return t
 
 -- The first 32-n rows are surviving data. The next n are recorded parity
@@ -33,21 +33,21 @@ def coefficients (n x : Nat) : ByteArray := Id.run do
   let ids := capture 57
   let mut row := ByteArray.emptyWithCapacity 32
   for i in [0:32] do
-    let a := ids[source n i]!
+    let a := (ids.get! (source n i))
     let mut k := 0
     for j in [0:32] do
       if i != j then
-        let b := ids[source n j]!
-        k := k + logs[(x.toUInt8 ^^^ b).toNat]!.toNat + 255 - logs[(a ^^^ b).toNat]!.toNat
+        let b := (ids.get! (source n j))
+        k := k + (logs.get! ((x.toUInt8 ^^^ b).toNat)).toNat + 255 - (logs.get! ((a ^^^ b).toNat)).toNat
     row := row.push (k % 255).toUInt8
   return row
 
 def addPiece (out input : ByteArray) (k : Nat) : ByteArray := Id.run do
   let mut b := out
   for i in [0:987] do
-    let a := input[i]!
+    let a := (input.get! (i))
     if a != 0 then
-      b := b.set! i (b[i]! ^^^ powers[k + logs[a.toNat]!.toNat]!)
+      b := b.set! i ((b.get! (i)) ^^^ (powers.get! (k + (logs.get! a.toNat).toNat)))
   return b
 
 structure Job where
@@ -71,7 +71,7 @@ def Job.step (r : Job) : Job := Id.run do
   let stop := min 32 (r.used + 3)
   let mut b := r.partialRow
   for i in [r.used:stop] do
-    b := addPiece b (capture (source r.missing i).toUInt32) r.weights[i]!.toNat
+    b := addPiece b (capture (source r.missing i).toUInt32) (r.weights.get! (i)).toNat
   if stop < 32 then return {r with partialRow := b, used := stop}
   -- The withheld original is only consulted after all 32 inputs were combined.
   if b != capture x.toUInt32 then return {r with working := false, failed := true}
