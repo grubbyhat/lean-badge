@@ -34,6 +34,12 @@ It ends by checking the proof and printing its axioms: `propext` and `Quot.sound
 
 To build the app as well, see [`build.sh`](build.sh) and [`build.yml`](.github/workflows/build.yml), which pin every tool used. [`programs.yml`](.github/workflows/programs.yml) builds Counter and Vault from lean-svm's source and checks that they are the bytes in `lean/Svm.lean`.
 
+A build comes out the same every time. Version 0.6.0, the one in the picture, is this `app.wasm` (SHA-256):
+
+```
+9a1a73503d1e48287bf0f2d76a4d758f701c2a0d4bc612be47db7c1727c73fd4
+```
+
 ## Where things are
 
 - `lean/Badge.lean`: the app. What the screen shows and what each button does.
