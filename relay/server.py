@@ -1,0 +1,174 @@
+"""One recent Solana FEC group per authorized BP26 request, never a cached recording."""
+import asyncio
+import base64
+import collections
+import hashlib
+import json
+import logging
+import os
+import re
+import socket
+import struct
+import time
+import urllib.parse
+import urllib.request
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.exceptions import InvalidSignature
+from websockets.asyncio.server import serve
+
+HOST = os.getenv("RELAY_HOST", "")
+BADGE = os.getenv("RELAY_BADGE", "")
+PORT = 18787
+SEEN = {}
+KEYS = {}
+LAST = 0
+BUSY = asyncio.Lock()
+
+def load_key():
+    with urllib.request.urlopen("https://badge-api.solana.com/api/http/key", timeout=5) as r:
+        v = json.loads(r.read(4096))
+    if v["alg"] != "Ed25519":
+        raise ValueError("unexpected ticket algorithm")
+    return v["id"], Ed25519PublicKey.from_public_bytes(base64.b64decode(v["key"], validate=True))
+
+def permit(url):
+    global LAST
+    try:
+        path = urllib.parse.urlsplit(url)
+        if path.path != "/sample" or not HOST or not BADGE:
+            return False
+        q = urllib.parse.parse_qs(path.query, strict_parsing=True, max_num_fields=1)
+        app, badge, owner, stamp, nonce, kid, signature = q["badge_ticket"][0].split(".")
+        now = int(time.time() * 1000)
+        if (app != "lean" or badge != BADGE or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}",owner)
+            or not re.fullmatch(r"[0-9a-f]{16}",nonce) or not re.fullmatch(r"\d{13}",stamp)
+            or abs(now-int(stamp)) >= 60000 or not re.fullmatch(r"[a-zA-Z0-9_-]{86}",signature)):
+            return False
+        message = "\n".join(("badge-ws-v1", HOST, app, badge, owner, stamp, nonce)).encode()
+        KEYS[kid].verify(base64.urlsafe_b64decode(signature+"=="),message)
+        for k,expiry in list(SEEN.items()):
+            if expiry <= now:
+                del SEEN[k]
+        if nonce in SEEN or now-LAST < 3000 or BUSY.locked():
+            return False
+        LAST = now
+        SEEN[nonce] = int(stamp)+60000
+        return True
+    except (ValueError, KeyError, IndexError, InvalidSignature):
+        return False
+
+# Same format as Solana Shred.lean in Lean Client. A common Merkle root checks
+# group consistency. It isn't a leader signature or consensus verification.
+def root(p, i):
+    end = len(p) - 120 - (64 if p[64] in (0xB6,0x76) else 0)
+    node = hashlib.sha256(b"\0SOLANA_MERKLE_SHREDS_LEAF"+p[64:end]).digest()
+    for pos in range(end,end+120,20):
+        other = p[pos:pos+20]
+        pair = other+node[:20] if i&1 else node[:20]+other
+        node = hashlib.sha256(b"\x01SOLANA_MERKLE_SHREDS_NODE"+pair).digest()
+        i >>= 1
+    return node
+
+def parse(p):
+    if len(p) not in (1203,1228):
+        return
+    kind,slot,index,version,group=struct.unpack_from("<BQIH I",p,64)
+    if not 0 < slot < 2**31 or group >= 32768 or group % 32 or not group <= index < group+32:
+        return
+    i=index-group
+    if kind in (0x96,0xB6) and len(p)==1203:
+        if not 88 <= int.from_bytes(p[86:88],"little") <= (1051 if kind==0x96 else 987):
+            return
+    elif kind in (0x66,0x76) and len(p)==1228:
+        if struct.unpack_from("<HHH",p,83) != (32,32,i):
+            return
+        i += 32
+    else:
+        return
+    return (slot,group,version,kind in (0xB6,0x76),p[:64]),i
+
+class Collector:
+    def __init__(self):
+        self.groups = collections.OrderedDict()
+
+    def add(self,p):
+        item=parse(p)
+        if item is None:
+            return
+        key,i=item
+        data,code=self.groups.setdefault(key,({},{}))
+        if len(self.groups)>32:
+            self.groups.popitem(last=False)
+        (data if i<32 else code).setdefault(i,p)
+        if len(data)!=32 or len(code)<4:
+            return
+        del self.groups[key]
+        group = list(sorted(data.items())) + list(sorted(code.items()))[:4]
+        if len({root(b,pos) for pos,b in group}) != 1:
+            return
+        return [b for _,b in group]
+
+async def sample():
+    # Bind only on demand. A locally running provider client forwards raw
+    # datagrams to this loopback address. No API key passes through this service.
+    collector=Collector()
+    loop=asyncio.get_running_loop()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("127.0.0.1",PORT))
+        sock.setblocking(False)
+        # Only the separate short-lived provider unit can read its credential.
+        # The badge and this WebSocket process never receive it.
+        if os.getenv("ACTIVATE_PROVIDER")=="1":
+            with open("/run/lean-shreds/request","w",encoding="ascii") as event:
+                event.write("sample\n")
+        deadline=time.monotonic()+7
+        for n in range(60000):
+            if n%128==0:
+                await asyncio.sleep(0)
+                if time.monotonic()>deadline:
+                    break
+            packet=await loop.sock_recv(sock,1400)
+            rows=collector.add(packet)
+            if rows:
+                return rows
+
+async def allow(ws,req):
+    if not permit(req.path):
+        return ws.respond(403, "Badge ticket required\n")
+
+async def deliver(ws):
+    async with BUSY:
+        try:
+            rows=await asyncio.wait_for(sample(),8)
+        except (OSError,TimeoutError):
+            rows=None
+        if not rows:
+            await ws.send(b"WAIT")
+            print("No complete fresh set",flush=True)
+            return
+        for p in rows:
+            await ws.send(p)
+            await asyncio.sleep(0.055)
+        print("Sent 36 shreds, slot",parse(rows[0])[0][0],flush=True)
+
+async def main():
+    if not HOST or not BADGE:
+        raise RuntimeError("configure RELAY_HOST and RELAY_BADGE")
+    key_id,key=await asyncio.to_thread(load_key)
+    KEYS[key_id]=key
+    async with serve(deliver,"127.0.0.1",18786,process_request=allow,
+                     server_header=None,compression=None,max_size=256,max_queue=2,
+                     close_timeout=2,open_timeout=5):
+        while True:
+            await asyncio.sleep(3600)
+            try:
+                key_id,key=await asyncio.to_thread(load_key)
+                KEYS.clear()
+                KEYS[key_id]=key
+            except Exception:
+                print("Ticket key refresh unavailable",flush=True)
+
+if __name__=="__main__":
+    logging.getLogger("websockets").disabled=True
+    logging.getLogger("websockets.server").disabled=True
+    asyncio.run(main())

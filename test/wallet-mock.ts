@@ -43,7 +43,35 @@ const leds = new Map<string, string>();
 const print = console.log;
 console.log = (...a: any[]) => { log.push(a.join(' ')); print(...a); };
 
+// The same pinned recording that capture.mjs validates, fed as complete wire
+// packets through the WebSocket callback. This is a mock, never a live fallback.
+const packets: Uint8Array[] = [];
+const recording = new Uint8Array(await Bun.file("out/olean/test-shreds.bin").arrayBuffer());
+for (let i=0;i<64;i++) {
+  const size=i<32?1203:1228, start=i<32?i*1203:38496+(i-32)*1228;
+  const p=recording.slice(start,start+size);
+  if(p[64] && packets.length<36) packets.push(p);
+}
+let streamMode='none';
 export function install(c: any) {
+  c.api['fs.read'] = c.fn((a: any) => [c.str(a[0])==='relay.txt'?c.s('example.invalid'):c.NIL]);
+  c.api['ws.open'] = c.fn((a:any) => {
+    if (c.str(a[0])!=='wss://example.invalid/sample') c.problems.push('Unexpected endpoint');
+    const cb=a[a.length-1];
+    const emit=(...args: any[])=>c.later(cb,args,'relay');
+    emit('open');
+    if(streamMode==='wait') emit('message','WAIT');
+    if(streamMode==='bad') emit('message',packets[1]);
+    if(streamMode==='test'||streamMode==='corrupt'){
+      packets.forEach((value,i)=>{
+        const p=value.slice();
+        if(streamMode==='corrupt' && i===35) p[853]^=1;
+        emit('message',p);
+      });
+    }
+    emit('close','host closed',1000);
+    return [c.obj('socket',{close:()=>[]})];
+  });
   c.api['storage.get'] = c.fn((a: any) => [store.get(c.str(a[0])) ?? c.NIL]);
   c.api['storage.set'] = c.fn((a: any) => (store.set(c.str(a[0]), a[1]), []));
   if (!FRESH) store.set('wallet', c.s(seed.toString('hex')));
@@ -141,7 +169,14 @@ export function script(c: any) {
   }
   key('back');
   if (asked.length || sent.length) bad('recovery contacted the network');
-  key('back'); key('up'); key('up'); none(); done();
+  none(); done();
+  begin('relay packet validation and Lean recovery');
+  key('down'); streamMode='wait'; key('select'); want('Waiting for the raw feed');
+  streamMode='bad'; key('select'); want('Invalid shred group');
+  streamMode='corrupt'; key('select'); want('Byte mismatch');
+  streamMode='test'; log=[]; key('select'); want('Slot 474338900','3948 bytes match the feed');
+  if(asked.length || sent.length) bad('relay touched wallet RPC');
+  key('back'); key('back'); key('up'); key('up'); none(); done();
 
   if (places('bonfida')[0] !== 'Crf8hzfthWGbGbLTVCiqRqV5MVnbpHB1L9KQMd6gsinb') { step = 'this test'; bad('derives names wrongly'); }
   for (const n of ['dave', 'bonfida', 'toly', 'a', 'x-1', 'solana']) {

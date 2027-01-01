@@ -13,7 +13,7 @@ export LEAN_PATH="$PWD/out/olean"
 one() { lean -R lean -o "out/olean/$1.olean" -c "out/app/$(echo "$1" | tr A-Z a-z)_lean.c" "lean/$1.lean"; }
 curl -fsSL --retry 3 https://raw.githubusercontent.com/Lean-Client/lean-Solana-client/2cfd4ace3d3f60ac24d031bf961a4073781c4d07/tests/blocks/mainnet-set-474338900-416.shreds -o out/capture.bin
 bun capture.mjs out/capture.bin out/app/capture.c
-rm out/capture.bin
+mv out/capture.bin out/olean/test-shreds.bin
 one Recover
 one Fast
 one Hex & h=$!; one Sha512 & s=$!
