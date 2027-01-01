@@ -307,7 +307,9 @@ static void next(void)
         if (stream.seq && stream.seq != seq) live_stop(1);
         if (bench.seq && bench.seq != seq) block_stop();
         if (!strcmp(kind, "block")) {
-            block_start(seq);
+            block_start(seq,0);
+        } else if (!strcmp(kind,"wifiBlock")) {
+            block_start(seq,1);
         } else if (!strcmp(kind, "live")) {
             live_start(seq);
         } else if (!strcmp(kind, "save")) {
