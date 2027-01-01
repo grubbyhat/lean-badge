@@ -1,7 +1,8 @@
 import {simulation} from './network.mjs'
-const digest='504e1c0a85ae05d8f4dbc22d0e636d2e1d623f489ae19772d22affde8d45ef2e'
+const digest='9f0beec2e667eee9589752e9d8250540a6ae79e91c062c3df55eb6d6ff4213cd'
 const osHash='33f0bf42cda8d9592e9f9e95430ddc5c25ba2b19532df1f8fa03411685d50877'
-const manifestHash='760225d89982b51172d00daa966bc2f5ea0f12d4cba590d96a69720e5af4a98a'
+const manifestHash='3b0d0291dc8443904ffd3224cf31c1f7e3865635982098aa3a3165f3d9c91a46'
+const captureHash='93d707393f4e8d97418b8ddcb396703eb5c4623aa3cc2ca50f88a6c806e2420b'
 const $=s=>document.querySelector(s)
 const board=$('#board'),loading=$('#loading'),ctx=$('canvas').getContext('2d',{alpha:false})
 const mint=$('#mint'),copyStatus=$('#copyStatus')
@@ -89,6 +90,7 @@ for(const link of document.querySelectorAll('[data-open]')){
   d.onclick=e=>{if(e.target===d){const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()}}
 }
 
+if(location.hash==='#install')$('#install').showModal()
 const run=()=>os.ccall('emu_console',null,['string'],['lua run lean'])
 const shortcut=$('#openLean')
 const inLean=()=>os.ccall('emu_current_app','string',[],[])==='lua'
@@ -123,7 +125,7 @@ function guideLean(data){
     os.ccall('emu_console',null,['string'],['key '+pending.shift()])
   }
   recipient=entering
-  guide(entering?'Select the check mark to continue. Cancel deletes a letter.':'Use the badge buttons or arrow keys. Enter selects, Esc goes back.')
+  guide(entering?'Select the check mark to continue. Cancel deletes a letter.':'Open Programs → Solana Shred Recovery to try a replay. Install for live shreds.')
 }
 function draw(){
   if(!os)return
@@ -184,7 +186,7 @@ async function asset(path,hash){
   return data
 }
 async function start(){
-  const [firmware,manifest,binary]=await Promise.all([asset('os/solana-os.wasm',osHash),asset('app.json',manifestHash),asset('app.wasm',digest)])
+  const [firmware,manifest,binary,recording]=await Promise.all([asset('os/solana-os.wasm',osHash),asset('app.json',manifestHash),asset('app.wasm',digest),asset('mainnet.bin',captureHash)])
   // No firmware requests leave this page. Keep emulator storage in memory.
   window.fetch=simulation(firmware)
   const str=s=>({t:1,h:Array.from(new TextEncoder().encode(s+'\0'),x=>x.toString(16).padStart(2,'0')).join('')})
@@ -202,6 +204,9 @@ async function start(){
   os.FS.writeFile(dir+'/app.json',manifest)
   // Mount the exact release bytes. The app yields after each step on all hosts.
   os.FS.writeFile(dir+'/app.wasm',binary)
+  os.FS.mkdirTree(dir+'/files')
+  os.FS.writeFile(dir+'/files/relay.txt',new TextEncoder().encode('replay'))
+  os.FS.writeFile(dir+'/files/mainnet.bin',recording)
   // Launch once after mounting the app. BOOT and Cancel stay under OS control.
   run()
   for(let i=0;i<80&&!inLean();i++)await new Promise(r=>setTimeout(r,25))

@@ -59,6 +59,7 @@ dialog p,dialog li{margin:12px 0 20px}
 dialog a{color:var(--blue)}
 .close{position:absolute;top:12px;right:12px;width:44px;height:44px;font-size:34px;line-height:1}
 .action{display:inline-block;background:#24213d;color:white;font-weight:600;padding:12px 22px;text-decoration:none;border-radius:7px}
+dialog a.action{color:white}
 .action:hover{color:white;background:var(--blue)}
 pre,code{font:16px/1.55 var(--mono);overflow-wrap:anywhere}
 pre{background:#f1f2f6;color:#202549;padding:20px;white-space:pre-wrap}
