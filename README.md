@@ -8,9 +8,13 @@ Type a `.sns` name or an address, pick an amount, and the badge sends real SOL. 
 
 ## Try it on your badge
 
-[Try the browser demo](https://lean-badge.vercel.app/) or [download the v0.7.0 badge ZIP](https://lean-badge.vercel.app/lean-badge-app.zip). The browser uses simulated funds. The physical wallet can send real SOL.
+[Try the browser demo](https://lean-badge.vercel.app/) or [download the v0.9.3 badge ZIP](https://lean-badge.vercel.app/lean-badge-app.zip). The browser uses simulated funds. The physical wallet can send real SOL.
 
-On a computer with Chrome or Edge, connect your BP26 over USB with Solana OS 2.3.0 or later. Join Wi-Fi. Sign in to [Solana’s badge editor](https://solana.com/breakpoint/badge/apps/submit), drop in the ZIP and choose **Run on badge**. Select the badge when prompted. For RPC access, link X to your account. Test-run network access lasts 12 hours. Reopen the app from **Apps → Lean** on page two. Removing it may erase the wallet.
+On a computer with Chrome or Edge, connect your BP26 over USB with Solana OS 2.5.1 or later. Join Wi-Fi. Sign in to [Solana’s badge editor](https://solana.com/breakpoint/badge/apps/submit), drop in the ZIP and choose **Run on badge**. Select the badge when prompted. Link X to your account for network access. Test-run network access lasts 12 hours. Reopen the app from **Apps → Lean** on page two. Removing it may erase the wallet.
+
+**Programs → Solana Shred Recovery** fetches one fresh mainnet set on demand via [DedicatedNodes LocalShred Lite](https://www.dedicatednodes.io/jito-shredstream-alternative/). You don't need SOL or a provider account. SELECT requests another group. If the editor reports an app ID conflict, use the [alternate BP26 ZIP](https://lean-badge.vercel.app/lean-bp26.zip). It has a separate wallet. Keep your original app installed.
+
+The badge receives 32 data shreds and four coding shreds. [Lean](lean/Recover.lean) withholds four data rows, rebuilds their protected bytes from the other 28 plus four coding rows, then compares them to the withheld originals. This tests one set, without validating consensus or measuring a whole block. The browser uses a labelled [public recording](https://github.com/Lean-Client/lean-Solana-client/blob/2cfd4ace3d3f60ac24d031bf961a4073781c4d07/tests/blocks/mainnet-set-474338900-416.shreds) from Lean Client. No recording is in the physical ZIP. See [the relay notes](relay/README.md) for rate limits, privacy and setup.
 
 **Programs → Vault address** runs without funding or network access. The app uses its Lean address routine with the public inputs from [lean-svm’s vault test](https://github.com/aeyakovenko/lean-svm/blob/b0afb6251806c138d244eee9cc485a2f3f67e682/Examples/PdaReturnData.lean#L135-L163). With `vault` it skips bump 255 and matches all 32 bytes at 254. Right changes one letter to `Vault`, producing a different address. The badge checks the calculated result against the published example. Lean checks the original theorem in the upstream project.
 
@@ -42,10 +46,10 @@ It ends by checking the proof and printing its axioms: `propext` and `Quot.sound
 
 To build the app as well, see [`build.sh`](build.sh) and [`build.yml`](.github/workflows/build.yml), which pin every tool used. [`programs.yml`](.github/workflows/programs.yml) builds Counter and Vault from lean-svm's source and checks that they are the bytes in `lean/Svm.lean`.
 
-The [v0.7.0 build](https://github.com/grubbyhat/lean-badge/actions/runs/53190570896) produced the following SHA-256 for `app.wasm`. The browser emulator runs these bytes unchanged.
+The [v0.9.3 build](https://github.com/grubbyhat/lean-badge/actions/runs/53201114224) produced the following SHA-256 for `app.wasm`. The browser emulator runs these bytes unchanged.
 
 ```
-504e1c0a85ae05d8f4dbc22d0e636d2e1d623f489ae19772d22affde8d45ef2e
+9f0beec2e667eee9589752e9d8250540a6ae79e91c062c3df55eb6d6ff4213cd
 ```
 
 ## Where things are

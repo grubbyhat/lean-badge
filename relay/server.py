@@ -18,11 +18,18 @@ from websockets.asyncio.server import serve
 
 HOST = os.getenv("RELAY_HOST", "")
 BADGE = os.getenv("RELAY_BADGE", "")
+# Private by default. Opt in only with permission to share samples.
+PUBLIC = os.getenv("RELAY_PUBLIC_BP26") == "1"
+APPS = {"lean", "lean-bp26"}
 PORT = 18787
 SEEN = {}
 KEYS = {}
-LAST = 0
-BUSY = asyncio.Lock()
+RECENT = {}
+ADMITTED = collections.deque()
+ACTIVE = 0
+IN_FLIGHT = None
+NEXT_CAPTURE = 0.0
+MAX_CLIENTS = 8
 
 def load_key():
     with urllib.request.urlopen("https://badge-api.solana.com/api/http/key", timeout=5) as r:
@@ -32,15 +39,19 @@ def load_key():
     return v["id"], Ed25519PublicKey.from_public_bytes(base64.b64decode(v["key"], validate=True))
 
 def permit(url):
-    global LAST
     try:
         path = urllib.parse.urlsplit(url)
-        if path.path != "/sample" or not HOST or not BADGE:
+        if path.path != "/sample" or not HOST or not (PUBLIC or BADGE) or len(url)>512:
             return False
         q = urllib.parse.parse_qs(path.query, strict_parsing=True, max_num_fields=1)
         app, badge, owner, stamp, nonce, kid, signature = q["badge_ticket"][0].split(".")
         now = int(time.time() * 1000)
-        if (app != "lean" or badge != BADGE or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}",owner)
+        if PUBLIC:
+            if app not in APPS or not re.fullmatch(r"[A-Z0-9]{6}",badge):
+                return False
+        elif app != "lean" or badge != BADGE:
+            return False
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}",owner)
             or not re.fullmatch(r"[0-9a-f]{16}",nonce) or not re.fullmatch(r"\d{13}",stamp)
             or abs(now-int(stamp)) >= 60000 or not re.fullmatch(r"[a-zA-Z0-9_-]{86}",signature)):
             return False
@@ -49,11 +60,10 @@ def permit(url):
         for k,expiry in list(SEEN.items()):
             if expiry <= now:
                 del SEEN[k]
-        if nonce in SEEN or now-LAST < 3000 or BUSY.locked():
+        if nonce in SEEN or len(SEEN) >= 4096:
             return False
-        LAST = now
         SEEN[nonce] = int(stamp)+60000
-        return True
+        return (badge,owner)
     except (ValueError, KeyError, IndexError, InvalidSignature):
         return False
 
@@ -132,28 +142,73 @@ async def sample():
             if rows:
                 return rows
 
+def admit(identity):
+    now = time.monotonic()
+    while ADMITTED and ADMITTED[0] <= now-60:
+        ADMITTED.popleft()
+    if len(ADMITTED)>=80 or ACTIVE>=MAX_CLIENTS:
+        return False
+    for key in list(RECENT):
+        times = RECENT[key]
+        while times and times[0] <= now-60:
+            times.popleft()
+        if not times:
+            del RECENT[key]
+    # Rate-limit both the device and its owner, even across app IDs.
+    for key in enumerate(identity):
+        times = RECENT.get(key)
+        if times and (now-times[-1]<3 or len(times)>=6):
+            return False
+    for key in enumerate(identity):
+        RECENT.setdefault(key,collections.deque()).append(now)
+    ADMITTED.append(now)
+    return True
+
 async def allow(ws,req):
-    if not permit(req.path):
+    identity=permit(req.path)
+    if not identity:
         return ws.respond(403, "Badge ticket required\n")
+    ws.admitted=admit(identity)
+
+async def capture_group():
+    global NEXT_CAPTURE
+    # Coalesce simultaneous presses into one new group. No cache or backlog.
+    await asyncio.sleep(max(0.1, NEXT_CAPTURE-time.monotonic()))
+    NEXT_CAPTURE=time.monotonic()+5
+    try:
+        return await asyncio.wait_for(sample(),8)
+    except (OSError,TimeoutError):
+        return None
 
 async def deliver(ws):
-    async with BUSY:
-        try:
-            rows=await asyncio.wait_for(sample(),8)
-        except (OSError,TimeoutError):
-            rows=None
+    global ACTIVE,IN_FLIGHT
+    if not ws.admitted or ACTIVE>=MAX_CLIENTS:
+        await ws.send(b"BUSY")
+        return
+    ACTIVE+=1
+    try:
+        if IN_FLIGHT is None or IN_FLIGHT.done():
+            IN_FLIGHT=asyncio.create_task(capture_group())
+        rows=await asyncio.shield(IN_FLIGHT)
         if not rows:
             await ws.send(b"WAIT")
             print("No complete fresh set",flush=True)
             return
-        for p in rows:
-            await ws.send(p)
-            await asyncio.sleep(0.055)
+        async with asyncio.timeout(6):
+            for p in rows:
+                await ws.send(p)
+                await asyncio.sleep(0.055)
         print("Sent 36 shreds, slot",parse(rows[0])[0][0],flush=True)
+    finally:
+        ACTIVE-=1
 
 async def main():
-    if not HOST or not BADGE:
-        raise RuntimeError("configure RELAY_HOST and RELAY_BADGE")
+    if not HOST or not (PUBLIC or BADGE):
+        raise RuntimeError("configure RELAY_HOST and RELAY_BADGE or opt in to public BP26 access")
+    if os.getenv("ACTIVATE_PROVIDER")=="1":
+        # The path trigger needs an existing file after service restarts.
+        with open("/run/lean-shreds/request","a",encoding="ascii"):
+            pass
     key_id,key=await asyncio.to_thread(load_key)
     KEYS[key_id]=key
     async with serve(deliver,"127.0.0.1",18786,process_request=allow,

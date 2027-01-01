@@ -35,6 +35,7 @@ async def test(rows):
     assert collect([changed]+rows[1:36]) is None
     key = Ed25519PrivateKey.generate()
     server.KEYS["test"] = key.public_key()
+    server.PUBLIC = False
     server.BADGE = "EXAMPLE"
     server.HOST = "demo.invalid"
     fields = ["lean",server.BADGE,"test",str(int(time.time()*1000)),"0123456789abcdef"]
@@ -48,7 +49,7 @@ async def test(rows):
         async with server.serve(server.deliver,"127.0.0.1",0,process_request=server.allow) as relay:
             path = "ws://127.0.0.1:%d/sample" % relay.sockets[0].getsockname()[1]
             async with connect(path+"?badge_ticket="+ticket,proxy=None) as client:
-                await asyncio.sleep(.05)
+                await asyncio.sleep(.35)
                 for packet in reversed(rows[:36]):
                     sender.sendto(packet,("127.0.0.1",server.PORT))
                 received = [p async for p in client]
@@ -58,7 +59,46 @@ async def test(rows):
                     raise AssertionError("missing ticket was accepted")
             except InvalidStatus as e:
                 assert e.response.status_code == 403
+    await public_test(rows[:36],key)
     print("ok loopback UDP -> selector -> WebSocket -> 36 matching raw packets")
+
+
+async def public_test(rows,key):
+    # Local-only ticket issuer for the isolated loopback server.
+    counter=0
+    def issue(app,badge,owner):
+        nonlocal counter
+        counter+=1
+        fields=[app,badge,owner,str(int(time.time()*1000)),f"{counter:016x}"]
+        sig=key.sign("\n".join(["badge-ws-v1",server.HOST]+fields).encode())
+        return "/sample?badge_ticket="+".".join(fields+["test",base64.urlsafe_b64encode(sig).decode().rstrip("=")])
+    issued=issue("lean","AB1111","user1")
+    assert not server.permit(issued)
+    server.PUBLIC=True
+    assert not server.permit(issued.replace("AB1111","AB2222"))
+    assert not server.permit(issue("other","AB1111","user1"))
+    assert not server.permit(issue("lean","eAB111","user1"))
+    server.NEXT_CAPTURE=0
+    count=0
+    async def group():
+        nonlocal count
+        count+=1
+        return rows
+    with patch.object(server,"sample",group):
+        async with server.serve(server.deliver,"127.0.0.1",0,process_request=server.allow) as relay:
+            host="ws://127.0.0.1:%d" % relay.sockets[0].getsockname()[1]
+            async def receive(ticket):
+                async with connect(host+ticket,proxy=None) as conn:
+                    return [packet async for packet in conn]
+            first=asyncio.create_task(receive(issued))
+            other=asyncio.create_task(receive(issue("lean-bp26","CD2222","user2")))
+            a,b=await asyncio.gather(first,other)
+            assert a==b==rows and count==1 and server.ACTIVE==0
+            assert not server.permit(issued)
+            assert await receive(issue("lean","AB1111","user1"))==[b"BUSY"]
+            assert await receive(issue("lean","EF3333","user2"))==[b"BUSY"]
+            assert count==1
+    print("ok two signed badge identities, one capture, separate deliveries and limits")
 
 
 if __name__ == "__main__":
