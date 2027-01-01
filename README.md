@@ -6,6 +6,14 @@ Type a `.sns` name or an address, pick an amount, and the badge sends real SOL. 
 
 ![The badge running lean-svm's Vault program, one instruction at a time](docs/vault.png)
 
+## Try it on your badge
+
+[Try the browser demo](https://lean-badge.vercel.app/) or [download the v0.7.0 badge ZIP](https://lean-badge.vercel.app/lean-badge-app.zip). The browser uses simulated funds. The physical wallet can send real SOL.
+
+On a computer with Chrome or Edge, connect your BP26 over USB with Solana OS 2.3.0 or later. Join Wi-Fi. Sign in to [Solana’s badge editor](https://solana.com/breakpoint/badge/apps/submit), drop in the ZIP and choose **Run on badge**. Select the badge when prompted. For RPC access, link X to your account. Test-run network access lasts 12 hours. Reopen the app from **Apps → Lean** on page two. Removing it may erase the wallet.
+
+**Programs → Vault address** runs without funding or network access. The app uses its Lean address routine with the public inputs from [lean-svm’s vault test](https://github.com/aeyakovenko/lean-svm/blob/b0afb6251806c138d244eee9cc485a2f3f67e682/Examples/PdaReturnData.lean#L135-L163). With `vault` it skips bump 255 and matches all 32 bytes at 254. Right changes one letter to `Vault`, producing a different address. The badge checks the calculated result against the published example. Lean checks the original theorem in the upstream project.
+
 ## What is in it
 
 - **Send**: looks up a `.sns` name, builds the payment, signs it with Ed25519 and sends it. All in Lean but the sending.
@@ -34,10 +42,10 @@ It ends by checking the proof and printing its axioms: `propext` and `Quot.sound
 
 To build the app as well, see [`build.sh`](build.sh) and [`build.yml`](.github/workflows/build.yml), which pin every tool used. [`programs.yml`](.github/workflows/programs.yml) builds Counter and Vault from lean-svm's source and checks that they are the bytes in `lean/Svm.lean`.
 
-A build comes out the same every time. Version 0.6.0, the one in the picture, is this `app.wasm` (SHA-256):
+The [v0.7.0 build](https://github.com/grubbyhat/lean-badge/actions/runs/53190570896) produced the following SHA-256 for `app.wasm`. The browser emulator runs these bytes unchanged.
 
 ```
-9a1a73503d1e48287bf0f2d76a4d758f701c2a0d4bc612be47db7c1727c73fd4
+504e1c0a85ae05d8f4dbc22d0e636d2e1d623f489ae19772d22affde8d45ef2e
 ```
 
 ## Where things are
