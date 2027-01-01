@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lean Badge · Solana Breakpoint 2026</title>
+<meta name="description" content="Run the same Lean 4 wallet as the Solana Breakpoint badge in your browser. Sign a demo payment or step through Lean-SVM programs.">
+<link rel="stylesheet" href="style.css"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs"></script></head>
+<body>
+<header>
+<h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
+<nav><button id="openLean" disabled>Open Lean</button><button data-open="guide">Controls</button><button data-open="proof">Proof</button><button data-open="install">Install</button>
+<a class="git" href="https://github.com/mobydih/lean-badge">GitHub ↗</a></nav>
+</header>
+<main>
+<div class="stage">
+<div id="board" aria-label="Interactive Breakpoint badge" role="group">
+<div class="slot"></div><div class="slot right"></div>
+<svg class="print" role="img" aria-label="Solana" viewBox="0 0 278 40" fill="currentColor">
+<path d="M7 0h37l-7 9H0zM0 15h37l7 9H7zM7 30h37l-7 9H0z"/>
+<g transform="translate(59 4) scale(1.03 1)">
+<path d="M30 0H6Q0 0 0 6v7q0 6 6 6h18v6H0v6h24q6 0 6-6v-7q0-5-6-5H6V6h24z"/>
+<path fill-rule="evenodd" d="M40 0h19q6 0 6 6v19q0 6-6 6H40q-6 0-6-6V6q0-6 6-6m0 6v19h19V6z"/>
+<path d="M69 0h6v25h21v6H75q-6 0-6-6z"/>
+<path id="letterA" fill-rule="evenodd" d="M100 31V6q0-6 6-6h19q6 0 6 6v25h-6V20h-19v11zM106 6v8h19V6z"/>
+<path d="M135 31V5q0-5 5-5h5l15 25V0h6v26q0 5-5 5h-5L141 6v25z"/>
+<use href="#letterA" x="70"/></g></svg>
+<div class="holes"></div><div class="glass"></div><div id="lcd">
+<canvas width="320" height="240" aria-label="Solana OS screen"></canvas>
+<div id="loading" role="status">Starting Solana OS…</div>
+</div>
+
+</div>
+<p id="tip" role="status">Choose <strong>Open Lean</strong> above or find <strong>Apps → Lean</strong> on page 2.</p>
+</div>
+</main>
+<dialog id="guide" aria-labelledby="guideTitle">
+<button class="close" aria-label="Close">×</button>
+<h2 id="guideTitle">Playing with the badge</h2>
+<p>This is Solana OS 2.5.1 with Lean already installed. The demo wallet signs locally. Its balance and network are simulated. Never fund it.</p>
+<h3>Move around</h3>
+<p>Use the badge buttons or arrow keys. Enter selects, Esc goes back, and H presses BOOT on the back of the real badge. Find Lean under Apps on the second page.</p>
+<button class="action" id="bootKey">BOOT · Home</button>
+<h3>Send a payment</h3>
+<p>Choose Send. The demo fills in <b>dave</b> for dave.sns. Select the check mark to continue, or use Cancel to delete letters. Up and Down change the amount. Right lets you type one. Select twice to review and sign. Open Sent to watch Lean check the signature again.</p>
+<h3>Run a program</h3>
+<p>In Programs, choose Counter or Vault. Select pauses the program, then advances one instruction at a time. Right resumes it.</p>
+<p>Reloading clears demo data. Cloud services and real payments are disconnected. <a href="https://github.com/solana-foundation/solana-os/tree/f18d4d7335ccc492a538d7632f102a8a9345869b/emulator">Solana OS source ↗</a> · <a href="os/LICENSE">License</a></p>
+</dialog>
+<dialog id="proof" aria-labelledby="proofTitle">
+<button class="close" aria-label="Close">×</button>
+<h2 id="proofTitle">What Lean proves</h2>
+<p>Lean Badge builds one kind of payment. It transfers SOL and adds the memo “Signed in Lean 4 on a Solana badge”.</p>
+<p>The theorem says that whenever <code>approve</code> returns a message, that message passed <code>saysWhatIsShown</code>. Read the check below to see exactly what that means.</p>
+<h3>What gets checked?</h3>
+<p>The check expects 219 bytes. It compares the header, sender and destination, both program IDs, the transfer instructions including the amount, and the memo. The 32 bytes for the recent blockhash are left unchecked.</p>
+<pre tabindex="0">def order (lamports : UInt64) : ByteArray := Fast.push64 (Hex.decode "02020200010c02000000") lamports
+
+def message (payer to hash : ByteArray) (lamports : UInt64) : ByteArray :=
+  head ++ payer ++ to ++ zero32 ++ memo ++ hash ++ order lamports ++ note
+
+def saysWhatIsShown (m payer : ByteArray) (p : Pay) : Bool :=
+  m.size == 219 &amp;&amp; Fast.slice m 0 4 == head &amp;&amp; Fast.slice m 4 36 == payer &amp;&amp; Fast.slice m 36 68 == p.to
+    &amp;&amp; Fast.slice m 68 100 == zero32 &amp;&amp; Fast.slice m 100 132 == memo
+    &amp;&amp; Fast.slice m 164 182 == order p.lamports &amp;&amp; Fast.slice m 182 219 == note
+
+def approve (payer hash : ByteArray) (p : Pay) : Option ByteArray :=
+  let m := message payer p.to hash p.lamports
+  if saysWhatIsShown m payer p then some m else none
+
+theorem signs_what_is_shown (payer hash m : ByteArray) (p : Pay)
+    (h : approve payer hash p = some m) : saysWhatIsShown m payer p = true := by
+  unfold approve at h
+  simp only at h
+  split at h
+  · next ok => cases h; exact ok
+  · cases h</pre>
+<h3>Where the proof ends</h3>
+<p>It relates the message to the app’s payment data. It doesn’t establish that the comparison follows every Solana rule, that an address was displayed correctly, or that the signer, name resolver or browser is secure.</p>
+<p><a href="https://github.com/mobydih/lean-badge/blob/268e57bee09db4f9e83244b2e22577c32af0fb34/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/mobydih/lean-badge/actions/runs/53060764479">Build log ↗</a></p>
+<h3>Check the build</h3>
+<p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening the wallet. The download matches v0.6.0. On the virtual SD card only, a three-byte change in the C timer loop makes it yield after each step to stay under the instruction limit. The Lean code is unchanged.</p><code id="hash"></code>
+</dialog>
+<dialog id="install" aria-labelledby="installTitle">
+<button class="close" aria-label="Close">×</button>
+<h2 id="installTitle">Install on a BP26</h2>
+<p>On the physical badge, Lean sends real SOL. Keep the balance small. Removing the app may erase its wallet.</p>
+<a class="action" download href="lean-badge-app.zip">Download Lean 0.6.0 ↓</a>
+<ol><li>Connect your badge over USB and join Wi-Fi.</li>
+<li>Sign in to <a href="https://solana.com/breakpoint/badge/apps/submit">Solana’s badge editor ↗</a> with X linked. Drop in the ZIP and select <b>Run on badge</b>.</li>
+<li>To open it again, find Apps on the second page of the badge and select Lean.</li></ol>
+<p>Each test run provides 12 hours of network access. Repeat the editor step to renew it. Keep the installed app in place.</p>
+</dialog>
+</body></html>
+
