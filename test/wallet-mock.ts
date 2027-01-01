@@ -74,8 +74,8 @@ export function install(c: any) {
 
 export function script(c: any) {
   const K = { up: 0, down: 1, left: 2, right: 3, select: 4, back: 5 } as Record<string, number>;
-  const settle = () => { for (let n = 0; n < 180; n++) { c.deliver(); c.run('on_tick', () => c.ex.on_tick(130)); c.deliver(); } };
-  const key = (k: string) => { c.run(`on_key(${k})`, () => c.ex.on_key(K[k], 0)); settle(); };
+  const settle = (ticks=180) => { for (let n = 0; n < ticks; n++) { c.deliver(); c.run('on_tick', () => c.ex.on_tick(130)); c.deliver(); } };
+  const key = (k: string, ticks=180) => { c.run(`on_key(${k})`, () => c.ex.on_key(K[k], 0)); settle(ticks); };
   let step = '';
   const bad = (why: string) => c.problems.push(`${step}: ${why}`);
   const want = (...texts: string[]) => { const all = log.join('\n'); for (const t of texts) if (!all.includes(t)) bad(`"${t}" was not shown`); };
@@ -109,14 +109,16 @@ export function script(c: any) {
   want('Add one', 'Counter: success', '42'); key('select'); settle(); settle(); want('43'); key('back'); none(); done();
   begin('run the vault'); key('down'); key('select'); settle(); settle(); settle(); want('Did the owner sign?', 'Is there enough inside?', 'Vault 5   Dave 0', 'Vault 3   Dave 2', 'Vault: success');
   key('select'); settle(); settle(); settle(); want('Vault 1   Dave 4'); log = []; key('select'); settle(); settle(); settle(); want('Not enough inside', 'Vault said no', 'Vault 1   Dave 4'); done();
-  begin('one line at a time'); key('back'); key('select'); key('select'); want('SELECT next line'); log = []; key('select'); settle(); const n = new Set(log.join('\n').match(/Vault  \d+/g)); if (n.size > 1) bad('moved ' + [...n]);
+  begin('one line at a time'); key('back'); key('select', 8); key('select'); want('SELECT next line'); log = []; key('select'); settle(); const n = new Set(log.join('\n').match(/Vault  \d+/g)); if (n.size > 1) bad('moved ' + [...n]);
   key('right'); settle(); settle(); settle(); want('Vault: success'); key('back'); none(); done();
   begin('lean-svm vault PDA vector');
   const programId = Buffer.alloc(32); programId[0] = 0x55;
   const derived = (word: string) => enc58(pda(enc58(programId), Buffer.from(word)));
   const expected = derived('vault');
   if (expected !== '354iqv8SveFkBhc9yr7TFntYrGQWvmscMdPghGaqwPsZ') bad('wrong reference address');
-  key('down'); key('select');
+  key('down'); key('select', 3); key('select'); want('SELECT resume'); log = [];
+  settle(); if (log.join('').includes('32 / 32 bytes match')) bad('PDA test ran while paused');
+  key('select');
   want('Vault address', '255   on curve', '254   off curve', expected.slice(0,22), expected.slice(22), '32 / 32 bytes match');
   log = []; key('right');
   const other = derived('Vault');
