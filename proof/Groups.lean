@@ -18,7 +18,7 @@ theorem bytes_eq (a b : ByteArray) (len : a.size = b.size)
   apply Array.ext len
   intro i ha hb
   have hh : a.data[i]! = b.data[i]! := h i ha
-  rwa [getElem!_pos _ _ ha, getElem!_pos _ _ hb] at hh
+  rwa [getElem!_pos a.data i ha, getElem!_pos b.data i hb] at hh
 
 def zeroRow : ByteArray :=
   (forIn [:987] (ByteArray.emptyWithCapacity 987)
@@ -116,7 +116,7 @@ theorem finishRow (he : Encoded d rows) (fixed : Rows) (hr : fixed.size < 4)
 theorem extend (fixed : Rows) (hc : correct d fixed) :
     correct d (fixed.push (d (target fixed.size))) := by
   intro i hi
-  rw [getElem!_pos _ _ hi]
+  rw [getElem!_pos (fixed.push (d (target fixed.size))) i hi]
   rw [Array.size_push] at hi
   by_cases h : i = fixed.size
   · subst i; exact Array.getElem_push_eq
@@ -174,7 +174,9 @@ theorem group_exact (he : Encoded d rows) :
   apply bytes_eq _ _ ((he.size (i-3) (by omega)).trans (he.width i hi).symm)
   intro b hb
   have sz := he.size (i-3) (by omega)
-  rw [he.code _ (by omega) b (by omega), survivor _ hlt, eq]
+  change b < rows[i-3]!.size at hb
+  rw [sz] at hb
+  rw [he.code (i-3) (by omega) b hb, survivor _ hlt, eq]
 
 #print axioms group_exact
 end Reconstruction
