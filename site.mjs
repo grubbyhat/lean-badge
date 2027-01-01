@@ -4,6 +4,27 @@ const osHash='33f0bf42cda8d9592e9f9e95430ddc5c25ba2b19532df1f8fa03411685d50877'
 const manifestHash='4e0e7e4cc660f2cb62f31a7e04e9ff464654c6e9ffd06eb3344ba7c15baceb87'
 const $=s=>document.querySelector(s)
 const board=$('#board'),loading=$('#loading'),ctx=$('canvas').getContext('2d',{alpha:false})
+const mint=$('#mint'),copyStatus=$('#copyStatus')
+let feedback
+$('#copyCA').onclick=async()=>{
+  clearTimeout(feedback)
+  $('.contract').classList.add('show')
+  try{
+    await navigator.clipboard.writeText(mint.textContent)
+    copyStatus.textContent='Copied'
+  }catch{
+    const range=document.createRange()
+    range.selectNodeContents(mint)
+    const selection=window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    copyStatus.textContent='Address selected. Copy manually.'
+  }
+  feedback=setTimeout(()=>{
+    copyStatus.textContent=''
+    $('.contract').classList.remove('show')
+  },copyStatus.textContent==='Copied'?2200:9000)
+}
 let os,ready=false
 $('#hash').textContent='SHA-256  '+digest
 function place(el,x,y){

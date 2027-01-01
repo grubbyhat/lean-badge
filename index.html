@@ -4,10 +4,18 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lean Badge · Solana Breakpoint 2026</title>
 <meta name="description" content="Run the same Lean 4 wallet as the Solana Breakpoint badge in your browser. Sign a demo payment or step through Lean-SVM programs.">
-<link rel="stylesheet" href="style.css"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?launch=1"></script></head>
+<link rel="stylesheet" href="style.css?ca=1"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?ca=1"></script></head>
 <body>
 <header>
-<h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
+<div class="brand"><h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
+<div class="contract">
+<button id="copyCA" type="button" aria-label="Copy Solana contract address" aria-describedby="mint">
+<span>CA</span>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
+</button>
+<div class="address"><span id="mint">zhnT89oL6me6b2KJFogjQ47V2s8aksoUq4LtKLnGNaq</span><span id="copyStatus" role="status"></span></div>
+</div>
+</div>
 <nav><button id="openLean" disabled>Home</button><button data-open="guide">Controls</button><button data-open="proof">Proof</button><button data-open="install">Install</button>
 <a class="git" href="https://github.com/grubbyhat/lean-badge">GitHub ↗</a></nav>
 </header>

@@ -78,3 +78,25 @@ body:has(dialog[open]){overflow:hidden}
   dialog{font-size:17px}
 }
 @media(max-width:365px){nav{font-size:14px}}
+.brand{display:flex;align-items:center;gap:18px;position:relative}
+#copyCA{display:flex;align-items:center;gap:5px;height:44px;min-width:44px;color:#565962;font-size:15px;font-weight:600}
+#copyCA svg{width:16px;height:16px}
+#copyCA:hover,#copyCA:focus-visible{color:var(--blue)}
+.address{position:absolute;z-index:4;top:100%;left:0;display:none;background:var(--ink);color:white;padding:11px 15px;border-radius:8px;box-shadow:0 6px 16px #18192525;text-align:center;width:max-content;max-width:90vw}
+#mint{font:15px/1.35 var(--mono);user-select:all;overflow-wrap:anywhere}
+#copyStatus:not(:empty){display:block;font-size:14px;color:#b9f4dc;margin-top:3px}
+#copyCA:focus-visible+.address,.contract.show .address{display:block}
+@media(hover:hover){.contract:hover .address{display:block}}
+@media(max-width:850px){
+  nav{gap:15px;font-size:16px}
+  .brand{gap:12px}
+  h1{font-size:24px;gap:8px}
+}
+@media(max-width:690px){
+  header{height:auto;flex-direction:column;gap:0;padding-top:10px}
+  nav{width:min(100%,406px);justify-content:space-between;gap:4px}
+  main{min-height:0;padding-top:10px}
+  .address{left:50%;transform:translateX(-50%)}
+}
+@media(max-width:485px){#mint{display:block;max-width:22ch}}
+@media(max-width:365px){nav{font-size:14px}}
