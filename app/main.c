@@ -201,6 +201,7 @@ static void lights(void)
 }
 
 static void next(void);
+#include "live.h"
 
 static void on_input(void *user, const char *text)
 {
@@ -302,7 +303,10 @@ static void next(void)
         obj k = ASK(lean_badge_kind);
         snprintf(kind, sizeof kind, "%s", lean_string_cstr(k));
         lean_dec(k);
-        if (!strcmp(kind, "save")) {
+        if (stream.seq && stream.seq != seq) live_stop(1);
+        if (!strcmp(kind, "live")) {
+            live_start(seq);
+        } else if (!strcmp(kind, "save")) {
             obj all = ASK(lean_badge_params);
             if (storage_set_str("sent", lean_string_cstr(all)) < 0) {
                 printf("couldn't keep the list: %s\n", badge_error());
@@ -413,6 +417,11 @@ void on_tick(int32_t ms)
         return;
     }
     lights();
+    if (stream.seq && (uint32_t)(sys_millis()-stream.start) > 25000) {
+        live_error("Relay timeout",1);
+        next();
+        return;
+    }
     if (!ASK(lean_badge_busy)) {
         return;
     }
