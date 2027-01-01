@@ -27,6 +27,8 @@ jobs:
           ) & sos=$!
           wait $lean; wait $sos
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Verify block reconstruction
+        run: bash proof/check.sh
       - name: Build
         run: bash build.sh "$RUNNER_TEMP/sos"
       - name: Test on the fake badge
