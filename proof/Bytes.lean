@@ -23,8 +23,9 @@ theorem loop {B : Type} (P : Nat → B → Prop) {a b : Nat} (hab : a ≤ b)
       obtain ⟨y,hy,hp⟩ := step i z hi (by omega) hz
       have move : (forIn (List.range' i (n+1)) z f : Id B) =
           (forIn (List.range' (i+1) n) y f : Id B) := by
-        rw [List.range'_succ, List.forIn_eq_foldlM, List.forIn_eq_foldlM, List.foldlM_cons]
-        simp only [hy, pure_bind, Id.bind_eq, Id.pure_eq]
+        rw [List.range'_succ, List.forIn_cons]
+        rw [hy]
+        rfl
       rw [move]
       exact ih _ _ (by omega) (by omega) hp
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
@@ -80,13 +81,4 @@ theorem piece (out input : ByteArray) (k : Nat) (hl : out.size = input.size) :
       · simp only [show (j < i+1) = (j < i) by apply propext; omega]
   exact ⟨h.1, fun j hj => (h.2 j hj).trans (ite_eq_left hj)⟩
 
-#check Array.getElem_push_lt
-#check Array.getElem_push_eq
-#check Array.ext
-#check Array.extract_of_size_le_start
-#check Array.extract_empty_of_stop_le_start
-#check Array.size_extract
-#check Array.extract_eq_empty_of_stop_le_start
-#check Id.bind_eq
-#check List.forIn_cons
 end Reconstruction
