@@ -9,7 +9,7 @@
 <header>
 <h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
 <nav><button id="openLean" disabled>Home</button><button data-open="guide">Controls</button><button data-open="proof">Proof</button><button data-open="install">Install</button>
-<a class="git" href="https://github.com/mobydih/lean-badge">GitHub ↗</a></nav>
+<a class="git" href="https://github.com/grubbyhat/lean-badge">GitHub ↗</a></nav>
 </header>
 <main>
 <div class="stage">
@@ -76,7 +76,7 @@ theorem signs_what_is_shown (payer hash m : ByteArray) (p : Pay)
   · cases h</pre>
 <h3>Where the proof ends</h3>
 <p>It relates the message to the app’s payment data. It doesn’t establish that the comparison follows every Solana rule, that an address was displayed correctly, or that the signer, name resolver or browser is secure.</p>
-<p><a href="https://github.com/mobydih/lean-badge/blob/268e57bee09db4f9e83244b2e22577c32af0fb34/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/mobydih/lean-badge/actions/runs/53060764479">Build log ↗</a></p>
+<p><a href="https://github.com/grubbyhat/lean-badge/blob/268e57bee09db4f9e83244b2e22577c32af0fb34/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53060764479">Build log ↗</a></p>
 <h3>Check the build</h3>
 <p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening the wallet. The download matches v0.6.0. On the virtual SD card only, a three-byte change in the C timer loop makes it yield after each step to stay under the instruction limit. The Lean code is unchanged.</p><code id="hash"></code>
 </dialog>
