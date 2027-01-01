@@ -295,4 +295,15 @@ def sameAnswer (b : ByteArray) : Bool :=
   && sameAnswer (Hex.decode "0100000000000000000000000000000000000000000000000000000000000000")
   && sameAnswer (Hex.decode "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
 
+-- Concrete vectors from Examples/PdaReturnData.lean and a one-letter change.
+private def finishVaultTest (change : Bool) : VaultTest := Id.run do
+  let mut v := vaultTest change
+  for _ in [0:14] do
+    v := v.step
+  return v
+
+#guard (finishVaultTest false).matched && (finishVaultTest false).search.bump == 254
+#guard (finishVaultTest false).result == "354iqv8SveFkBhc9yr7TFntYrGQWvmscMdPghGaqwPsZ"
+#guard !(finishVaultTest true).matched && (finishVaultTest true).result == "AdRuKdJgEgTaN6JDRBFk2m3PsQVmjMe1E8YnGpGQGY8v"
+
 end Badge

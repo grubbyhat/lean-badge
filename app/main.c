@@ -393,8 +393,8 @@ int32_t on_key(int32_t key, int32_t repeat)
     return 1;
 }
 
-// Lean works in short steps; this gives it up to 50 ms of them, then lets the
-// badge breathe (one call may run 2,000,000 instructions, about 0.45 s).
+// One unit of Lean work per callback on both hardware and the emulator.
+// A time-only loop exceeds the instruction budget on fast hosts.
 void on_tick(int32_t ms)
 {
     static int32_t waited;
@@ -414,11 +414,8 @@ void on_tick(int32_t ms)
         }
         return;
     }
-    uint32_t t0 = sys_millis(), t;
-    do {
-        state = lean_badge_work(state);
-        t = sys_millis();
-    } while (t - t0 < 50 && ASK(lean_badge_busy));
+    state = lean_badge_work(state);
+    uint32_t t = sys_millis();
     if (!ASK(lean_badge_busy) || ASK(lean_badge_seq) != asked) {
         printf("at %u ms, %u objects\n", (unsigned)t, (unsigned)rt_live_objects());
         next();

@@ -29,6 +29,30 @@ def Entry.make (name : String) (tx : ByteArray) : Entry :=
 
 def Entry.amount (e : Entry) : String := sol (Fast.le64 e.tx 239) ++ " SOL to " ++ e.label
 
+/- Public test vector from lean-svm, Examples/PdaReturnData.lean:135-163
+   b0afb6251806c138d244eee9cc485a2f3f67e682. No wallet data or network requests. -/
+structure VaultTest where
+  changed : Bool
+  search : Pda
+  result : String := ""
+  matched : Bool := false
+
+def vaultExpected : ByteArray :=
+  Hex.decode "1ec1e7a99dbd1ef22172837560d50971cf0447d9f2f2e6e3080c83bb6ee9525c"
+
+def vaultTest (changed : Bool) : VaultTest :=
+  let seed := if changed then "Vault" else "vault"
+  { changed, search := ⟨seed.toUTF8, zero32.set! 0 0x55, 255, none⟩ }
+
+def VaultTest.step (v : VaultTest) : VaultTest :=
+  if !v.result.isEmpty then v else
+  match v.search.step with
+  | .more p =>
+    if p.bump < 254 then { v with result := "Unexpected bump" }
+    else { v with search := p }
+  | .found bytes =>
+    { v with result := base58 bytes, matched := v.search.bump == 254 && bytes == vaultExpected }
+
 inductive Screen where
   | opening (job : Signing.Job)
   | home (at_ : Nat)
@@ -37,6 +61,7 @@ inductive Screen where
   | replay (e : Entry) (at_ : Nat) (job : Replay.Job)
   | programs (at_ : Nat)
   | program (vault : Bool) (m : Svm.Machine) (playing : Bool)
+  | vaultTestRun (v : VaultTest) (playing : Bool)
   | typing
   | finding (name : ByteArray) (got : Array ByteArray) (texts : Array String) (now : Pda)
   | asking (name : ByteArray)
@@ -185,9 +210,17 @@ def press (s : State) (k : UInt32) : State :=
   | .receive => if k == 5 || k == 4 then homeAt s 3 else s
   | .programs i =>
     if k == 5 then homeAt s 2
-    else if k == 0 then { s with screen := .programs 0 }
-    else if k == 1 then { s with screen := .programs 1 }
+    else if k == 0 then { s with screen := .programs (i - 1) }
+    else if k == 1 then { s with screen := .programs (if i < 2 then i + 1 else i) }
+    else if k == 4 && i == 2 then s.go (.vaultTestRun (vaultTest false) true)
     else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
+    else s
+  | .vaultTestRun v playing =>
+    if k == 5 then s.go (.programs 2)
+    else if k == 3 then s.go (.vaultTestRun (vaultTest (!v.changed)) true)
+    else if k == 4 then
+      if !v.result.isEmpty then s.go (.vaultTestRun (vaultTest v.changed) true)
+      else s.go (.vaultTestRun v (!playing))
     else s
   | .program v m playing =>
     if k == 5 then s.go (.programs (if v then 1 else 0))
@@ -290,6 +323,7 @@ def advance (s : State) : State :=
     | .done _ sig => { s with screen := .signed p ((Hex.decode "01") ++ sig ++ msg) sig }
     | job => { s with screen := .signing p msg job }
   | .replay e i job => { s with screen := .replay e i job.step }
+  | .vaultTestRun v true => { s with screen := .vaultTestRun v.step true }
   | .program v m playing => { s with screen := .program v m.step playing }
   | .signed p tx sig =>
     { s with last := tx }.ask (.sending p tx (base58 sig)) "send" ("[" ++ quote (base64 tx) ++ ",{\"encoding\":\"base64\",\"preflightCommitment\":\"confirmed\"}]")
@@ -317,6 +351,7 @@ def busy (s : State) : Bool :=
   match s.screen with
   | .opening _ | .finding .. | .checking .. | .signing .. | .signed .. => true
   | .replay _ _ job => job.working
+  | .vaultTestRun v playing => playing && v.result.isEmpty
   | .program _ m playing => playing && m.running
   | _ => false
 
@@ -352,6 +387,15 @@ def chainDone (s : State) : Nat :=
 /-- The functions of this program that make a payment, in the order they run. -/
 def trace (s : State) : String :=
   match s.screen with
+  | .vaultTestRun v _ =>
+    if v.result == "Unexpected bump" then "No match at 255 or 254\n\n\n\n\n\nTest failed" else
+    let done := !v.result.isEmpty
+    let first := if done && v.search.bump == 255 then "255   off curve" else if v.search.bump == 255 then "255   checking..." else "255   on curve       skipped"
+    let second := if v.search.bump == 255 then "" else if done then "254   off curve      accepted" else "254   checking..."
+    let address := if done then twoLines v.result else "\n"
+    let status := if !done then "Deriving address" else if v.matched then "32 / 32 bytes match"
+      else if v.changed then "Different address" else "Test failed"
+    first ++ "\n" ++ second ++ "\n\n" ++ address ++ "\n\n" ++ status
   | .replay _ _ job => job.lines
   | .program v m _ => m.view ++ (if v then "Vault " ++ sol m.inside ++ "   Dave " ++ sol m.outside else Svm.dec m.counted)
   | _ => "Wallet.approve\nSha512.hash\nSigning.Chain.step  " ++ decimal (chainDone s)
@@ -366,6 +410,7 @@ def traceAt (s : State) : UInt32 :=
   | .replay _ _ (.done ..) => 7
   | .replay .. => 5
   | .home i | .history i | .programs i => i.toUInt32
+  | .vaultTestRun v _ => if !v.result.isEmpty then 6 else if v.search.bump == 255 then 0 else 1
   | .program _ m _ => m.past.size.toUInt32
   | _ => 0
 
@@ -375,7 +420,7 @@ def layout (s : State) : UInt32 :=
   | .opening _ => 1
   | .home _ => 2
   | .history _ | .programs _ => 5
-  | .program .. => 6
+  | .program .. | .vaultTestRun .. => 6
   | .replay .. | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
   | _ => 0
 
@@ -383,6 +428,8 @@ def layout (s : State) : UInt32 :=
 def lights (s : State) : UInt32 :=
   match s.screen with
   | .opening _ | .signing .. | .hashing _ | .finding .. | .asking .. | .checking .. | .signed .. | .sending .. | .waiting .. => 100
+  | .vaultTestRun v playing =>
+    if v.matched then 101 else if v.result.isEmpty && playing then 100 else 103
   | .sent .. => 101
   | .program _ m playing => if m.stopped == some 0 then 101 else if m.running && playing then 100 else 103
   | .failed _ => 102
@@ -398,6 +445,7 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .history _ => "Sent"
   | .programs _ => "Programs"
+  | .vaultTestRun .. => "Vault address"
   | .program v m _ =>
     let name := if v then "Vault" else "Counter"
     if m.running then name ++ "  " ++ decimal m.count else if m.stopped == some 0 then name ++ ": success" else name ++ " said no"
@@ -426,7 +474,8 @@ def body (s : State) : String :=
       for e in s.sent do
         t := t ++ e.amount ++ "\n"
       return t
-  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\n\nSolana programs written in Lean,\nbuilt with lean-svm and run on this\nbadge by Lean. Pretend SOL."
+  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\n\nCounter and Vault run sBPF.\nThe PDA test checks a lean-svm\nexample. No real SOL."
+  | .vaultTestRun v _ => if v.changed then "Seed: Vault   /   changed one letter" else "Seed: vault   /   lean-svm reference"
   | .program v m _ =>
     match m.stopped with
     | some 0 => decimal m.units ++ " compute units"
@@ -448,6 +497,9 @@ def hint (s : State) : String :=
   | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
   | .programs _ => "SELECT run it   CANCEL back"
+  | .vaultTestRun v playing =>
+    if !v.result.isEmpty then "SELECT retry   RIGHT v/V   CANCEL back"
+    else if playing then "SELECT pause   CANCEL back" else "SELECT resume   CANCEL back"
   | .program _ m playing =>
     if !m.running then "SELECT run it again   CANCEL back"
     else if playing then "SELECT pause   CANCEL back" else "SELECT next line   RIGHT play   CANCEL back"
@@ -474,7 +526,7 @@ def qr (s : State) : String :=
 @[export lean_badge_work] def workC (s : State) : State := step s .work
 @[export lean_badge_busy] def busyC (s : State) : Bool := busy s
 @[export lean_badge_is_home] def homeC (s : State) : Bool := match s.screen with | .home _ | .opening _ => true | _ => false
-@[export lean_badge_slow] def slowC (s : State) : Bool := match s.screen with | .replay .. | .program .. => true | _ => false
+@[export lean_badge_slow] def slowC (s : State) : Bool := match s.screen with | .replay .. | .program .. | .vaultTestRun .. => true | _ => false
 @[export lean_badge_seq] def seqC (s : State) : UInt32 := s.seq.toUInt32
 @[export lean_badge_kind] def kindC (s : State) : String := s.kind
 @[export lean_badge_params] def paramsC (s : State) : String := s.params
