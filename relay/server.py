@@ -1,4 +1,4 @@
-"""One recent Solana FEC group per authorized BP26 request, never a cached recording."""
+"""Fresh Solana sets or a full slot for authorized BP26 clients."""
 import asyncio
 import base64
 import collections
@@ -20,6 +20,7 @@ HOST = os.getenv("RELAY_HOST", "")
 BADGE = os.getenv("RELAY_BADGE", "")
 # Private by default. Opt in only with permission to share samples.
 PUBLIC = os.getenv("RELAY_PUBLIC_BP26") == "1"
+PUBLIC_BLOCKS = PUBLIC and os.getenv("RELAY_PUBLIC_BLOCKS") == "1"
 APPS = {"lean", "lean-bp26"}
 PORT = 18787
 SEEN = {}
@@ -168,15 +169,17 @@ async def allow(ws,req):
     identity=permit(req.path)
     if not identity:
         return ws.respond(403, "Badge ticket required\n")
-    if PROTO in req.headers.get("Sec-WebSocket-Protocol","") and identity[0]!=BADGE:
-        return ws.respond(403, "Private benchmark\n")
-    ws.full_allowed=bool(BADGE and identity[0]==BADGE)
+    ws.full_allowed=PUBLIC_BLOCKS or bool(BADGE and identity[0]==BADGE)
+    wants_block=any(PROTO in h for h in req.headers.get_all("Sec-WebSocket-Protocol"))
+    if wants_block and not ws.full_allowed:
+        return ws.respond(403, "Full blocks disabled for this badge\n")
     ws.admitted=admit(identity)
 
-# Whole slots are a separate, device-limited experiment. Only one fresh
-# capture per request. No packet cache, wallet data or provider keys here.
+# Coalesce while waiting to capture, never after the first packet.
 PROTO = "lean-slot-v1"
-FULL_ACTIVE = False
+FULL_ACTIVE = 0
+FULL_TASK = None
+MAX_FULL = 4
 CAPTURE_LOCK = asyncio.Lock()
 
 def select_protocol(ws, offered):
@@ -267,38 +270,47 @@ async def whole():
             if result:
                 return result
 
+async def capture_slot():
+    global NEXT_CAPTURE,FULL_TASK
+    try:
+        async with CAPTURE_LOCK:
+            await asyncio.sleep(max(.2,NEXT_CAPTURE-time.monotonic()))
+            NEXT_CAPTURE=time.monotonic()+5
+            FULL_TASK=None
+            result=await asyncio.wait_for(whole(),10)
+        if result:
+            frames,audit=result
+            if os.getenv("ACTIVATE_PROVIDER")=="1":
+                with open("/run/lean-shreds/latest.json.tmp","w",encoding="ascii") as f:
+                    json.dump(audit,f)
+                os.replace("/run/lean-shreds/latest.json.tmp","/run/lean-shreds/latest.json")
+            print("Fresh slot",audit["slot"],"sets",audit["sets"],"bytes",audit["size"],flush=True)
+            return frames,audit
+    except (OSError,TimeoutError):
+        return None
+
 async def deliver_slot(ws):
-    global FULL_ACTIVE, NEXT_CAPTURE
-    if FULL_ACTIVE:
+    global FULL_ACTIVE,FULL_TASK
+    if FULL_ACTIVE>=MAX_FULL:
         await ws.send(b"BUSY")
         return
-    FULL_ACTIVE=True
+    FULL_ACTIVE+=1
     try:
-        try:
-            async with CAPTURE_LOCK:
-                await asyncio.sleep(max(0,NEXT_CAPTURE-time.monotonic()))
-                NEXT_CAPTURE=time.monotonic()+5
-                result=await asyncio.wait_for(whole(),10)
-        except (OSError,TimeoutError):
-            result=None
+        if FULL_TASK is None or FULL_TASK.done():
+            FULL_TASK=asyncio.create_task(capture_slot())
+        result=await asyncio.shield(FULL_TASK)
         if not result:
             await ws.send(b"WAIT")
             print("No complete fresh slot",flush=True)
             return
         frames,audit=result
-        # Public hashes and leader proofs only, no raw capture or request URL.
-        if os.getenv("ACTIVATE_PROVIDER")=="1":
-            with open("/run/lean-shreds/latest.json.tmp","w",encoding="ascii") as f:
-                json.dump(audit,f)
-            os.replace("/run/lean-shreds/latest.json.tmp","/run/lean-shreds/latest.json")
-        print("Fresh slot",audit["slot"],"sets",audit["sets"],"bytes",audit["size"],flush=True)
         async with asyncio.timeout(42):
             for frame in frames:
                 await ws.send(frame)
                 await asyncio.sleep(.065)
         print("Sent Wi-Fi block",audit["slot"],flush=True)
     finally:
-        FULL_ACTIVE=False
+        FULL_ACTIVE-=1
 
 async def capture_group():
     async with CAPTURE_LOCK:
