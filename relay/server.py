@@ -168,9 +168,143 @@ async def allow(ws,req):
     identity=permit(req.path)
     if not identity:
         return ws.respond(403, "Badge ticket required\n")
+    if PROTO in req.headers.get("Sec-WebSocket-Protocol","") and identity[0]!=BADGE:
+        return ws.respond(403, "Private benchmark\n")
+    ws.full_allowed=bool(BADGE and identity[0]==BADGE)
     ws.admitted=admit(identity)
 
+# Whole slots are a separate, device-limited experiment. Only one fresh
+# capture per request. No packet cache, wallet data or provider keys here.
+PROTO = "lean-slot-v1"
+FULL_ACTIVE = False
+CAPTURE_LOCK = asyncio.Lock()
+
+def select_protocol(ws, offered):
+    return PROTO if PROTO in offered else None
+
+def digest(data):
+    return hashlib.sha256(data).digest()
+
+def pack_slot(slot, sets):
+    payloads, frames, proofs = [], [], []
+    prev = None
+    for g, group in enumerate(sets):
+        rows = [group[i] for i in range(36)]
+        current = root(rows[0],0)
+        for i,p in enumerate(rows):
+            if (parse(p) != ((slot,32*g,rows[0][77] | rows[0][78]<<8,False,rows[0][:64]),i)
+                or root(p,i)!=current or (prev is not None and p[-152:-120]!=prev)):
+                raise ValueError("inconsistent set")
+            if i<32 and bool(p[85]&128)!=(g==len(sets)-1 and i==31):
+                raise ValueError("invalid terminal flag")
+        prev=current
+        proofs.append([current.hex(),rows[0][:64].hex()])
+        payload=b"".join(p[88:int.from_bytes(p[86:88],"little")] for p in rows[:32])
+        if not payload:
+            raise ValueError("empty set")
+        payloads.append(payload)
+        missing=digest(b"".join(rows[i][64:1051] for i in (0,1,2,31)))
+        kept=[p[64:1051] for p in rows[3:31]]+[p[89:1076] for p in rows[32:36]]
+        for k in range(8):
+            frames.append(struct.pack("<I",8*g+k)+b"".join(kept[4*k:4*k+4])+(missing if k==0 else b""))
+    full=b"".join(payloads)
+    check=digest(b"".join(map(digest,payloads)))
+    header=struct.pack("<4sIII",b"LB01",slot,len(sets),len(full))+check
+    audit=dict(slot=slot,sets=len(sets),size=len(full),payload=digest(full).hex(),
+               check=check.hex(),last=full[-40:-8].hex(),proofs=proofs)
+    return [header]+frames,audit
+
+class Slots:
+    def __init__(self):
+        self.after=None
+        self.pending={}
+        self.ends={}
+
+    def add(self,p):
+        item=parse(p)
+        if item is None:
+            return
+        (slot,index,version,tail,sig),i=item
+        if self.after is None:
+            self.after=slot
+        if slot<=self.after or tail or index>=40*32 or i>=36:
+            return
+        if slot not in self.pending and len(self.pending)>=3:
+            oldest=min(self.pending)
+            if slot<oldest:
+                return
+            del self.pending[oldest]
+            self.ends.pop(oldest,None)
+        groups=self.pending.setdefault(slot,{})
+        g=index//32
+        group=groups.setdefault(g,{})
+        group.setdefault(i,p)
+        if i==31 and p[85]&192==192:
+            self.ends[slot]=g+1
+        n=self.ends.get(slot)
+        if n and len(groups)==n and all(len(groups.get(j,{}))==36 for j in range(n)):
+            del self.pending[slot]
+            self.ends.pop(slot)
+            try:
+                return pack_slot(slot,[groups[j] for j in range(n)])
+            except ValueError:
+                return
+
+async def whole():
+    collector=Slots()
+    loop=asyncio.get_running_loop()
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,4*1024*1024)
+        sock.bind(("127.0.0.1",PORT))
+        sock.setblocking(False)
+        if os.getenv("ACTIVATE_PROVIDER")=="1":
+            with open("/run/lean-shreds/request","w",encoding="ascii") as event:
+                event.write("sample\n")
+        for i in range(100000):
+            if i%128==0:
+                await asyncio.sleep(0)
+            result=collector.add(await loop.sock_recv(sock,1400))
+            if result:
+                return result
+
+async def deliver_slot(ws):
+    global FULL_ACTIVE, NEXT_CAPTURE
+    if FULL_ACTIVE:
+        await ws.send(b"BUSY")
+        return
+    FULL_ACTIVE=True
+    try:
+        try:
+            async with CAPTURE_LOCK:
+                await asyncio.sleep(max(0,NEXT_CAPTURE-time.monotonic()))
+                NEXT_CAPTURE=time.monotonic()+5
+                result=await asyncio.wait_for(whole(),10)
+        except (OSError,TimeoutError):
+            result=None
+        if not result:
+            await ws.send(b"WAIT")
+            print("No complete fresh slot",flush=True)
+            return
+        frames,audit=result
+        # Public hashes and leader proofs only, no raw capture or request URL.
+        if os.getenv("ACTIVATE_PROVIDER")=="1":
+            with open("/run/lean-shreds/latest.json.tmp","w",encoding="ascii") as f:
+                json.dump(audit,f)
+            os.replace("/run/lean-shreds/latest.json.tmp","/run/lean-shreds/latest.json")
+        print("Fresh slot",audit["slot"],"sets",audit["sets"],"bytes",audit["size"],flush=True)
+        async with asyncio.timeout(42):
+            for frame in frames:
+                await ws.send(frame)
+                await asyncio.sleep(.065)
+        print("Sent Wi-Fi block",audit["slot"],flush=True)
+    finally:
+        FULL_ACTIVE=False
+
 async def capture_group():
+    async with CAPTURE_LOCK:
+        return await capture_one()
+
+async def capture_one():
     global NEXT_CAPTURE
     # Coalesce simultaneous presses into one new group. No cache or backlog.
     await asyncio.sleep(max(0.1, NEXT_CAPTURE-time.monotonic()))
@@ -187,6 +321,10 @@ async def deliver(ws):
         return
     ACTIVE+=1
     try:
+        if ws.subprotocol==PROTO:
+            if ws.full_allowed:
+                await deliver_slot(ws)
+            return
         if IN_FLIGHT is None or IN_FLIGHT.done():
             IN_FLIGHT=asyncio.create_task(capture_group())
         rows=await asyncio.shield(IN_FLIGHT)
@@ -212,6 +350,7 @@ async def main():
     key_id,key=await asyncio.to_thread(load_key)
     KEYS[key_id]=key
     async with serve(deliver,"127.0.0.1",18786,process_request=allow,
+                     subprotocols=[PROTO],select_subprotocol=select_protocol,
                      server_header=None,compression=None,max_size=256,max_queue=2,
                      close_timeout=2,open_timeout=5):
         while True:
