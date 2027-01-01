@@ -62,7 +62,7 @@ inductive Screen where
   | replay (e : Entry) (at_ : Nat) (job : Replay.Job)
   | programs (at_ : Nat)
   | program (vault : Bool) (m : Svm.Machine) (playing : Bool)
-  | link (error : String)
+  | link (error : String) (usb : Bool)
   | recovery (r : Recover.Job)
   | vaultTestRun (v : VaultTest) (playing : Bool)
   | typing
@@ -214,19 +214,20 @@ def press (s : State) (k : UInt32) : State :=
   | .programs i =>
     if k == 5 then homeAt s 2
     else if k == 0 then { s with screen := .programs (i - 1) }
-    else if k == 1 then { s with screen := .programs (if i < 4 then i + 1 else i) }
-    else if k == 4 && i == 4 then s.ask (.link "") "live" ""
+    else if k == 1 then { s with screen := .programs (if i < 5 then i + 1 else i) }
+    else if k == 4 && i == 5 then s.ask (.link "" true) "usb" ""
+    else if k == 4 && i == 4 then s.ask (.link "" false) "live" ""
     else if k == 4 && i == 3 then s.go (.recovery {missing := 5})
     else if k == 4 && i == 2 then s.go (.vaultTestRun (vaultTest false) true)
     else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
     else s
-  | .link why =>
-    if k == 5 then s.go (.programs 4)
-    else if k == 4 && !why.isEmpty then s.ask (.link "") "live" "" else s
+  | .link why usb =>
+    if k == 5 then s.go (.programs (if usb then 5 else 4))
+    else if k == 4 && !why.isEmpty then s.ask (.link "" usb) (if usb then "usb" else "live") "" else s
   | .recovery r =>
     if r.live then
-      if k == 5 then s.go (.programs 4)
-      else if k == 4 && !r.working then s.ask (.link "") "live" "" else s
+      if k == 5 then s.go (.programs (if r.usb then 5 else 4))
+      else if k == 4 && !r.working then s.ask (.link "" r.usb) (if r.usb then "usb" else "live") "" else s
     else if k == 5 then s.go (.programs 3) else {s with screen := .recovery (r.key k)}
   | .vaultTestRun v playing =>
     if k == 5 then s.go (.programs 2)
@@ -279,7 +280,7 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
       | some b => { s with balance := some b, note := "" }
       | none => { s with note := "Solana's answer made no sense" }
     else { s with note := if t == "denied".toUTF8 then "Needs a test run on Solana's badge site" else textOf t }
-  | .link _ => s.go (.link (textOf t))
+  | .link _ usb => s.go (.link (textOf t) usb)
   | .asking name =>
     if !ok then s.go (.failed (textOf t))
     else match ownerFrom (lines t) with
@@ -463,8 +464,8 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .history _ => "Sent"
   | .programs _ => "Programs"
-  | .link _ => "Live Solana"
-  | .recovery r => if r.live then "Mainnet shreds" else "Solana shred recovery"
+  | .link _ usb => if usb then "USB sample" else "Live Solana"
+  | .recovery r => if r.usb then "Mainnet / USB sample" else if r.live then "Mainnet shreds" else "Solana shred recovery"
   | .vaultTestRun .. => "Vault address"
   | .program v m _ =>
     let name := if v then "Vault" else "Counter"
@@ -494,8 +495,8 @@ def body (s : State) : String :=
       for e in s.sent do
         t := t ++ e.amount ++ "\n"
       return t
-  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\nRecover mainnet shreds\nLive Solana\n\nOnly Live Solana needs Wi-Fi."
-  | .link why => if why.isEmpty then "Requesting fresh shreds...\nWaiting for a complete set" else why
+  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\nRecover mainnet shreds\nLive Solana\nUSB sample\n\nOnly Live Solana needs Wi-Fi."
+  | .link why usb => if !why.isEmpty then why else if usb then "Reading USB sample..." else "Requesting fresh shreds...\nWaiting for a complete set"
   | .recovery r =>
     let line := if r.live then "Slot " ++ decimal r.slot ++ "   /   Set " ++ decimal r.group ++ "\n"
       else "Mainnet   /   Slot 474338900   /   Set 416\n"
@@ -503,7 +504,7 @@ def body (s : State) : String :=
     if r.failed then line ++ "Byte mismatch\nRecovery stopped"
     else if r.missing > 25 then line ++ "6 data + 25 recovery = 31\nNeed 32 pieces. Press LEFT."
     else if r.working then line ++ "Lean is rebuilding " ++ decimal (r.done + 1) ++ " of " ++ count ++ "\n" ++ decimal r.used ++ " / 32 inputs combined"
-    else if r.done == r.missing then line ++ count ++ " shreds restored\n" ++ decimal (r.done * r.width) ++ (if r.live then " bytes match the feed" else " bytes match the recording")
+    else if r.done == r.missing then line ++ count ++ " shreds restored\n" ++ decimal (r.done * r.width) ++ (if r.usb then " bytes match the sample" else if r.live then " bytes match the feed" else " bytes match the recording")
     else line ++ count ++ " of 32 missing\n" ++ decimal (32 - r.missing) ++ " data + " ++ count ++ " recovery pieces"
   | .vaultTestRun v _ => if v.changed then "Seed: Vault   /   changed one letter" else "Seed: vault   /   lean-svm reference"
   | .program v m _ =>
@@ -527,9 +528,10 @@ def hint (s : State) : String :=
   | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
   | .programs _ => "SELECT run it   CANCEL back"
-  | .link why => if why.isEmpty then "CANCEL stop" else "SELECT retry   CANCEL back"
+  | .link why _ => if why.isEmpty then "CANCEL stop" else "SELECT retry   CANCEL back"
   | .recovery r =>
     if r.working then "CANCEL stop"
+    else if r.usb then "SELECT replay   CANCEL back"
     else if r.live then "SELECT fresh set   CANCEL back"
     else if r.missing > 25 then "LEFT remove one less   CANCEL back"
     else if r.done > 0 then "LEFT/RIGHT change   SELECT replay"
@@ -565,10 +567,10 @@ def qr (s : State) : String :=
 @[export lean_badge_sample] def sampleC (s : State) (rows : Array ByteArray) (points : ByteArray)
     (slot group width : UInt32) : State :=
   match s.screen with
-  | .link _ =>
+  | .link _ usb =>
     if rows.size != 36 || points.size != 36 || (width != 987 && width != 923) || slot == 0 ||
-       slot >= 2147483648 || group >= 32768 then s.go (.link "Invalid group")
-    else s.go (.recovery {missing := 4, working := true, rows, points, width := width.toNat, slot := slot.toNat, group := group.toNat})
+       slot >= 2147483648 || group >= 32768 then s.go (.link "Invalid group" usb)
+    else s.go (.recovery {missing := 4, working := true, rows, points, usb, width := width.toNat, slot := slot.toNat, group := group.toNat})
   | _ => s
 
 @[export lean_badge_work] def workC (s : State) : State := step s .work

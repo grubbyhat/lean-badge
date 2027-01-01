@@ -306,6 +306,8 @@ static void next(void)
         if (stream.seq && stream.seq != seq) live_stop(1);
         if (!strcmp(kind, "live")) {
             live_start(seq);
+        } else if (!strcmp(kind, "usb")) {
+            usb_start(seq);
         } else if (!strcmp(kind, "save")) {
             obj all = ASK(lean_badge_params);
             if (storage_set_str("sent", lean_string_cstr(all)) < 0) {
@@ -417,6 +419,10 @@ void on_tick(int32_t ms)
         return;
     }
     lights();
+    if (stream.seq && !strcmp(kind,"usb")) {
+        usb_tick();
+        return;
+    }
     if (stream.seq && (uint32_t)(sys_millis()-stream.start) > 25000) {
         live_error("Relay timeout",1);
         next();

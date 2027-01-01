@@ -54,7 +54,9 @@ for (let i=0;i<64;i++) {
 }
 let streamMode='none';
 export function install(c: any) {
-  c.api['fs.read'] = c.fn((a: any) => [c.str(a[0])==='relay.txt'?c.s('example.invalid'):c.NIL]);
+  const batch=Buffer.concat(packets);
+  c.api['fs.size'] = c.fn((a: any) => [c.i(c.str(a[0])==='shreds.bin'?batch.length:-1)]);
+  c.api['fs.read'] = c.fn((a: any) => c.str(a[0])==='relay.txt'?[c.s('example.invalid')]:[c.s(batch.subarray(c.v2js(a[1]),c.v2js(a[1])+c.v2js(a[2]))) ]);
   c.api['ws.open'] = c.fn((a:any) => {
     if (c.str(a[0])!=='wss://example.invalid/sample') c.problems.push('Unexpected endpoint');
     const cb=a[a.length-1];
@@ -175,6 +177,7 @@ export function script(c: any) {
   streamMode='bad'; key('select'); want('Invalid shred group');
   streamMode='corrupt'; key('select'); want('Byte mismatch');
   streamMode='test'; log=[]; key('select'); want('Slot 474338900','3948 bytes match the feed');
+  key('back'); key('down'); key('select'); want('Mainnet / USB sample','3948 bytes match the sample');
   if(asked.length || sent.length) bad('relay touched wallet RPC');
   key('back'); key('back'); key('up'); key('up'); none(); done();
 
