@@ -38,7 +38,7 @@ extern uint32_t lean_badge_trace_at(obj state);
 
 #define LINES 9
 #define BLUE 0x386EE0u // Lean's own, from the logo on lean-lang.org
-enum { PLAIN, OPENING, HOME, TRACE, QR, LIST, CODE, RECOVER };
+enum { PLAIN, OPENING, HOME, TRACE, QR, LIST, CODE, RECOVER, PROGRAMS, BLOCK_RUN, BLOCK_RESULT };
 static obj state;
 static ui_obj title_label, line_label[LINES], canvas;
 static char shown_qr[128], kind[16];
@@ -72,6 +72,68 @@ static void draw_steps(uint32_t upto)
     }
 }
 
+// The menu canvas sits behind the native labels. A 2x grid keeps glyphs crisp.
+static void menu_row(unsigned page, unsigned i, int active)
+{
+    static const uint8_t icons[10][8] = {
+        {0x66,0x66,0,0x66,0x66,0,0x66,0x66}, // sets
+        {0x3f,0x03,0x07,0x0d,0x18,0x30,0x60,0xc0},
+        {0x3c,0x42,0x91,0x91,0x8d,0x81,0x42,0x3c},
+        {0,0x40,0x20,0x10,0x20,0x40,0x1f,0},
+        {0xe7,0xa5,0xe7,0,0xea,0xa5,0xec,0x03},
+        {0x24,0x24,0xff,0x24,0x24,0xff,0x24,0x24},
+        {0x3c,0x42,0x42,0xff,0xe7,0xe7,0xff,0xff},
+        {0x70,0x88,0x88,0x78,0x0c,0x06,0x07,0x01},
+        {0x77,0x77,0,0x57,0x57,0,0x77,0x77},
+        {0x3c,0x42,0xa1,0xb1,0xb1,0xa1,0x42,0x3c}
+    };
+    int y=19+16*i;
+    uint32_t bg=active ? 0x2257C9 : COL_BG, fg=active ? 0xFFFFFF : 0x7B98D8;
+    ui_canvas_rect(canvas,0,y,150,15,bg);
+    const uint8_t *glyph=icons[(page==PROGRAMS?5:0)+i];
+    for(int r=0;r<8;r++){
+        for(int x=0;x<8;){
+            if(!(glyph[r] & (128>>x))){x++;continue;}
+            int first=x++;
+            while(x<8 && (glyph[r] & (128>>x)))x++;
+            ui_canvas_rect(canvas,7+first,y+3+r,x-first,1,fg);
+        }
+    }
+    if(active)for(int j=0;j<7;j++)ui_canvas_rect(canvas,139+3-abs(j-3),y+4+j,2,1,fg);
+    ui_label_color(line_label[i],active ? 0xFFFFFF : COL_TEXT);
+}
+
+static void menu_build(uint32_t layout)
+{
+    canvas=ui_canvas(10,0,150,100,2,COL_BG);
+    for(int bar=0;bar<3;bar++)for(int y=0;y<2;y++)
+        ui_canvas_rect(canvas,6+(bar==1 ? y : 1-y),5+bar*3+y,11,1,BLUE);
+    ui_label_opts head={.size=20,.color=COL_TEXT};
+    ui_obj name=ui_label(54,6,layout==HOME?"Lean 4":"Programs",&head);
+    badge_obj_free(&name);
+    ui_label_opts sub={.size=14,.color=COL_DIM,.w=176,.align=UI_RIGHT};
+    title_label=ui_label(124,10,"",&sub);
+    ui_label_opts item={.size=20,.color=COL_TEXT,.w=230,.align=UI_LEFT};
+    nlines=5;
+    for(int i=0;i<5;i++)line_label[i]=ui_label(54,41+32*i,"",&item);
+    canvas_done=99;
+}
+
+static void block_build(int result)
+{
+    ui_label_opts head={.size=20,.color=BLUE,.w=UI_W,.align=UI_CENTER};
+    title_label=ui_label(0,4,"",&head);
+    static const int progress_y[]={32,111,144,170};
+    static const int result_y[]={34,60,98,122,146,170};
+    nlines=result ? 6 : 4;
+    for(int i=0;i<nlines;i++){
+        ui_label_opts label={.size=i==1 ? 20 : 14,.color=COL_TEXT,.w=UI_W,.align=UI_CENTER};
+        line_label[i]=ui_label(0,result ? result_y[i] : progress_y[i],"",&label);
+    }
+    if(!result)canvas=ui_canvas(21,56,278,48,1,0);
+    canvas_done=0;
+}
+
 static void build(uint32_t layout, const char *q)
 {
     ui_clear();
@@ -82,20 +144,20 @@ static void build(uint32_t layout, const char *q)
             badge_obj_free(&line_label[i]);
         }
     }
+    if(layout==HOME || layout==PROGRAMS){menu_build(layout);return;}
+    if(layout==BLOCK_RUN || layout==BLOCK_RESULT){block_build(layout==BLOCK_RESULT);return;}
     static const short title_y[] = {20, 150, 18, 26, 4, 10, 6, 6}, text_y[] = {72, 158, 68, 6, 164, 44, 34, 34};
     ui_label_opts big = {.size = layout >= TRACE ? 20 : 32, .color = BLUE, .w = UI_W, .align = UI_CENTER};
     ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
     title_label = ui_label(0, title_y[layout], "", &big);
-    nlines = layout == RECOVER ? 3 : layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 5 : layout == LIST || layout == CODE ? 8 : 6;
+    nlines = layout == RECOVER ? 3 : layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == LIST || layout == CODE ? 8 : 6;
     for (int i = 0; i < nlines; i++) {
         ui_label_opts mono = {.size = 12, .color = COL_DIM, .mono = 1};
-        ui_label_opts item = {.size = 20, .color = COL_DIM, .w = UI_W, .align = UI_CENTER};
         line_label[i] = layout == RECOVER ? ui_label(0, i == 0 ? 34 : i == 1 ? 151 : 180, "", i == 1 ? &big : &text)
              : layout == TRACE && i ? ui_label(16, 58 + 17 * (i - 1), "", &mono)
              : layout == CODE && i == 7  ? ui_label(0, 176, "", &big)
              : layout == CODE && i       ? ui_label(16, 62 + 17 * (i - 1), "", &mono)
-             : layout == HOME && i < 4   ? ui_label(0, text_y[layout] + 28 * i, "", &item)
-                                         : ui_label(0, text_y[layout] + (layout == HOME ? 30 : layout == LIST ? 19 : 18) * i, "", &text);
+                                         : ui_label(0, text_y[layout] + (layout == LIST ? 19 : 18) * i, "", &text);
     }
     canvas_done = 0;
     if (layout == OPENING) {
@@ -164,9 +226,19 @@ static void draw(void)
         }
         lean_dec(trace);
     }
-    if (layout == HOME || layout == LIST) { // the chosen line
+    if(layout==HOME || layout==PROGRAMS){
+        uint32_t at=ASK(lean_badge_trace_at);
+        if(canvas_done==99){
+            for(unsigned i=0;i<5;i++)menu_row(layout,i,i==at);
+        } else if(at!=canvas_done && at<5){
+            menu_row(layout,canvas_done,0);
+            menu_row(layout,at,1);
+        }
+        canvas_done=at;
+    }
+    if (layout == LIST) { // the chosen line
         uint32_t at = ASK(lean_badge_trace_at);
-        for (int i = 0; i < (layout == HOME ? 4 : nlines); i++) {
+        for (int i = 0; i < nlines; i++) {
             ui_label_color(line_label[i], (uint32_t)i == at ? BLUE : COL_DIM);
         }
     }

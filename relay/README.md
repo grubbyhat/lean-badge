@@ -1,6 +1,6 @@
 # Live Solana on BP26
 
-Programs → Solana Shred Recovery requests a fresh mainnet FEC set over Wi-Fi. SELECT fetches another, CANCEL returns to Programs. The browser mounts the public Lean Client recording with an explicit replay marker. Neither badge ZIP contains a recording.
+In 0.12.0, Programs → Shred Recovery requests a fresh mainnet FEC set over Wi-Fi. SELECT fetches another, CANCEL returns to Programs. The browser mounts the public Lean Client recording with an explicit replay marker. Neither badge ZIP contains a recording.
 
 The relay accepts the stock OS [signed WebSocket ticket](https://solana.com/breakpoint/badge/apps/docs) for one configured badge and the app ID lean by default. Only with written permission from your data provider, set RELAY_PUBLIC_BP26=1 to accept signed physical-format badge IDs for lean and lean-bp26. This authenticates the ticket, not the exact app binary. The service uses account and badge IDs in memory for rate limiting, with no wallet data. Do not log request URLs.
 
@@ -16,7 +16,7 @@ The device receives 36 complete packets. It checks grouping and lengths, then co
 
 ## Full block over Wi-Fi (hardware experiment)
 
-In the development build, highlight **Programs → Solana Shred Recovery**. RIGHT requests a new block. SELECT keeps the existing single-set demo. LEFT uses the earlier local benchmark if its four files are present. On the live result screen, SELECT starts a fresh capture. CANCEL stops the run. The public website download is separate.
+In the development build, **Live Block** is highlighted at launch. Press SELECT to request a new block. Under **Programs**, choose **Shred Recovery** for a single set or **Block Replay** for the earlier local benchmark if its four files are present. On the block grid, one tile represents one set. Blue shows received sets, green shows recovered sets. On the live result screen, SELECT starts a fresh capture. CANCEL stops the run. The public website download is separate.
 
 The full-block path uses the same signed /sample WebSocket with the lean-slot-v1 subprotocol. It requires the device configured by RELAY_BADGE even when the single-set sampler allows public use. Only one full request may run at a time. Capture is serialized with the single-set sampler. The first observed slot is discarded so a run starts at a fresh boundary. The relay waits up to ten seconds for a complete compatible slot, accepts contiguous sets from zero through the last-in-slot flag, checks packet proofs against each set root and checks the links between sets. It skips slots with missing required packets, more than 40 sets or unsupported variants. Slots need 32 standard 987-byte data regions and the first four coding regions in each set. No replay fallback is used.
 

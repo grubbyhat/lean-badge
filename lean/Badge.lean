@@ -156,7 +156,7 @@ def myText (s : State) : String := match s.keys with | some k => k.text | none =
 def homeAt (s : State) (at_ : Nat) : State :=
   { s with note := "" }.ask (.home at_) "balance" ("[\"" ++ myText s ++ "\",{\"commitment\":\"confirmed\"}]")
 
-def goHome (s : State) : State := homeAt s 0
+def backToSend (s : State) : State := homeAt s 1
 
 def amounts : Array UInt64 :=
   #[1000000, 2000000, 5000000, 10000000, 20000000, 50000000, 100000000, 200000000, 500000000, 1000000000]
@@ -206,25 +206,25 @@ def press (s : State) (k : UInt32) : State :=
   match s.screen with
   | .home i =>
     if k == 0 then { s with screen := .home (i - 1) }
-    else if k == 1 then { s with screen := .home (if i < 3 then i + 1 else i) }
+    else if k == 1 then { s with screen := .home (if i < 4 then i + 1 else i) }
     else if k == 3 then homeAt s i
     else if k == 4 then
-      if i == 0 then s.ask .typing "input" "" else if i == 1 then s.go (.history 0)
-      else if i == 2 then s.go (.programs 0) else s.go .receive
+      if i == 0 then s.ask (.benchmark true "") "wifiBlock" ""
+      else if i == 1 then s.ask .typing "input" "" else if i == 2 then s.go (.history 0)
+      else if i == 3 then s.go (.programs 0) else s.go .receive
     else s
-  | .receive => if k == 5 || k == 4 then homeAt s 3 else s
+  | .receive => if k == 5 || k == 4 then homeAt s 4 else s
   | .programs i =>
-    if k == 5 then homeAt s 2
+    if k == 5 then homeAt s 3
     else if k == 0 then { s with screen := .programs (i - 1) }
-    else if k == 1 then { s with screen := .programs (if i < 3 then i + 1 else i) }
-    else if k == 3 && i == 3 then s.ask (.benchmark true "") "wifiBlock" ""
-    else if k == 2 && i == 3 then s.ask (.benchmark false "") "block" ""
+    else if k == 1 then { s with screen := .programs (if i < 4 then i + 1 else i) }
+    else if k == 4 && i == 4 then s.ask (.benchmark false "") "block" ""
     else if k == 4 && i == 3 then s.ask (.link "") "live" ""
     else if k == 4 && i == 2 then s.go (.vaultTestRun (vaultTest false) true)
     else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
     else s
   | .benchmark wifi result =>
-    if k == 5 then s.go (.programs 3)
+    if k == 5 then (if wifi then homeAt s 0 else s.go (.programs 4))
     else if k == 4 && !result.isEmpty then s.ask (.benchmark wifi "") (if wifi then "wifiBlock" else "block") "" else s
   | .link why =>
     if k == 5 then s.go (.programs 3)
@@ -248,7 +248,7 @@ def press (s : State) (k : UInt32) : State :=
     else if k == 3 then { s with screen := .program v m true }
     else s
   | .history i =>
-    if k == 5 then homeAt s 1
+    if k == 5 then homeAt s 2
     else if k == 0 then { s with screen := .history (i - 1) }
     else if k == 1 then { s with screen := .history (if i + 1 < s.sent.size then i + 1 else i) }
     else if k == 4 then
@@ -259,7 +259,7 @@ def press (s : State) (k : UInt32) : State :=
     else if k == 4 && !job.working then s.go (.sent e.pay (base58 (Fast.slice e.tx 1 65)))
     else s
   | .amount p =>
-    if k == 5 then goHome s
+    if k == 5 then backToSend s
     else if k == 4 then
       let why := cannotPay s p.lamports
       if why.isEmpty then { s with note := "" }.go (.confirm p) else { s with note := why }
@@ -271,8 +271,8 @@ def press (s : State) (k : UInt32) : State :=
     if k == 5 then s.go (.amount p)
     else if k == 4 then s.ask (.hashing p) "blockhash" "[{\"commitment\":\"confirmed\"}]"
     else s
-  | .hashing _ | .signing .. | .finding .. | .asking .. | .checking .. => if k == 5 then goHome s else s
-  | .sent .. | .unsure .. | .failed .. => if k == 5 || k == 4 then goHome s else s
+  | .hashing _ | .signing .. | .finding .. | .asking .. | .checking .. => if k == 5 then backToSend s else s
+  | .sent .. | .unsure .. | .failed .. => if k == 5 || k == 4 then backToSend s else s
   | _ => s
 
 def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
@@ -316,7 +316,7 @@ def advance (s : State) : State :=
   | .opening job =>
     let s := s.unpack
     match job.step with
-    | .nonce _ a pref pk => goHome { s with keys := some ⟨a, pref, pk, base58 pk⟩ }
+    | .nonce _ a pref pk => homeAt { s with keys := some ⟨a, pref, pk, base58 pk⟩ } 0
     | job => { s with screen := .opening job }
   | .finding name got texts now =>
     match now.step with
@@ -363,7 +363,7 @@ def step (s : State) : Event → State
       | some l => s.go (.amount { p with lamports := l })
       | none => { s with note := "That isn't an amount" }.go (.amount p)
     | _ => s
-  | .cancelled => match s.screen with | .typing => goHome s | .typingAmount p => s.go (.amount p) | _ => s
+  | .cancelled => match s.screen with | .typing => backToSend s | .typingAmount p => s.go (.amount p) | _ => s
   | .reply seq ok t => if seq == s.seq then answer s ok t else s
   | .work => advance s
 
@@ -439,7 +439,9 @@ def traceAt (s : State) : UInt32 :=
 def layout (s : State) : UInt32 :=
   match s.screen with
   | .opening _ => 1
-  | .home _ | .programs _ => 2
+  | .home _ => 2
+  | .programs _ => 8
+  | .benchmark _ t => if t.isEmpty then 9 else 10
   | .history _ => 5
   | .recovery .. => 7
   | .program .. | .vaultTestRun .. => 6
@@ -464,11 +466,12 @@ def payee (p : Pay) : String :=
 def title (s : State) : String :=
   match s.screen with
   | .opening _ => "Lean wallet"
-  | .home _ => match s.balance with | some b => sol b ++ " SOL" | none => "Lean wallet"
+  | .home _ => if !s.note.isEmpty then "Balance unavailable" else
+    match s.balance with | some b => sol b ++ " SOL" | none => "Checking balance"
   | .receive => "Top up this badge"
-  | .history _ => "Sent"
-  | .programs _ => "Programs"
-  | .benchmark wifi _ => if wifi then "Live block" else "Block replay"
+  | .history _ => "History"
+  | .programs _ => "Lean 4"
+  | .benchmark wifi _ => if wifi then "Live Block" else "Block Replay"
   | .link _ => "Solana shreds"
   | .recovery _ => "Solana Shred Recovery"
   | .vaultTestRun .. => "Vault address"
@@ -493,15 +496,15 @@ def title (s : State) : String :=
 def body (s : State) : String :=
   match s.screen with
   | .opening job => "Lean is opening your wallet\n" ++ decimal (job.percent * 2) ++ "%"
-  | .home _ => "Send\nSent\nPrograms\nReceive\n" ++ s.note
+  | .home _ => "Live Block\nSend SOL\nHistory\nPrograms\nReceive"
   | .receive => twoLines (myText s)
   | .history _ => if s.sent.isEmpty then "Nothing sent yet" else Id.run do
       let mut t := ""
       for e in s.sent do
         t := t ++ e.amount ++ "\n"
       return t
-  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\nSolana Shred Recovery"
-  | .benchmark wifi t => if !t.isEmpty then t else if wifi then "Waiting for a new block\nMainnet   /   Wi-Fi" else "Reading slot 488744004"
+  | .programs _ => "Counter\nVault\nVault Address\nShred Recovery\nBlock Replay"
+  | .benchmark wifi t => if !t.isEmpty then t else if wifi then "Solana mainnet   /   Wi-Fi\nWaiting for a new block" else "Slot 488744004   /   Recorded\nReading block"
   | .link why => if !why.isEmpty then why else "Loading mainnet shreds\nHolding back 4 for comparison"
   | .recovery r =>
     let line := (if r.recorded then "Replay   /   Slot " else "Mainnet   /   Slot ") ++ decimal r.slot ++ "   /   Set " ++ decimal r.group ++ "\n"
@@ -528,9 +531,11 @@ def body (s : State) : String :=
 
 def hint (s : State) : String :=
   match s.screen with
-  | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
+  | .home 0 => "SELECT rebuild a live Solana block"
+  | .home _ => if !s.note.isEmpty then s.note else "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
-  | .programs 3 => "LEFT replay  SELECT set  RIGHT live block"
+  | .programs 3 => "SELECT recover one live shred set"
+  | .programs 4 => "SELECT rebuild a recorded block"
   | .programs _ => "SELECT run it   CANCEL back"
   | .benchmark wifi t => if t.isEmpty then "CANCEL stop" else if wifi then "SELECT fresh block   CANCEL back" else "SELECT repeat   CANCEL back"
   | .link why => if why.isEmpty then "CANCEL stop" else "SELECT retry   CANCEL back"

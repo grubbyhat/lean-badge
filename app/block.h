@@ -36,6 +36,28 @@ static void block_end(const char *msg) {
     next();
 }
 
+// One tile per actual erasure set. Blue means received, green means
+// the four reconstructed rows matched their reference and were appended.
+static void block_meter(uint32_t received)
+{
+    if(shown_layout!=BLOCK_RUN || !bench.groups)return;
+    for(unsigned i=0;i<bench.groups;i++){
+        uint32_t color=i<bench.group ? 0x11AF80 : i<received ? BLUE : 0x364259;
+        ui_canvas_rect(canvas,(i%10)*28,(i/10)*12,25,9,color);
+    }
+    char msg[186];
+    uint32_t sec=(sys_millis()-bench.start)/1000;
+    if(bench.receiving){
+        snprintf(msg,sizeof msg,"Slot %u   /   Wi-Fi\nReceiving shreds\n%u of %u sets received\n%u:%02u elapsed",
+            bench.slot,received,bench.groups,sec/60,sec%60);
+    }else{
+        snprintf(msg,sizeof msg,"Slot %u   /   %s\n%u of %u shreds rebuilt\n%u bytes assembled\nLean 4   /   %u:%02u elapsed",
+            bench.slot,bench.wifi?"Wi-Fi":"Recorded",bench.group*4,bench.groups*4,
+            (unsigned)lean_sarray_size(bench.out),sec/60,sec%60);
+    }
+    set_lines(0,4,msg);
+}
+
 // One signed WebSocket request, then a 48-byte descriptor and 8 frames
 // per set. A frame holds a sequence number and four protected rows.
 // Frame zero also includes the withheld-row hash. No originals or fallback.
@@ -61,6 +83,7 @@ static void wifi_event(void *user,const ws_event *ev) {
         memcpy(bench.root,p+16,32);
         bench.input=malloc(bench.groups*GROUP_BYTES);
         if(!bench.input){block_end("Not enough memory");return;}
+        block_meter(0);
         printf("wifi header: slot %u sets %u bytes %u\n",bench.slot,bench.groups,bench.total);
         return;
     }
@@ -73,7 +96,6 @@ static void wifi_event(void *user,const ws_event *ev) {
     memcpy(dst+part*3948,p+4,3948);
     bench.frames++;
     if(part!=7)return;
-    char msg[128];
     if(g+1==bench.groups){
         bench.receive_ms=sys_millis()-bench.start;
         bench.receiving=0;
@@ -82,10 +104,8 @@ static void wifi_event(void *user,const ws_event *ev) {
         bench.socket.ref=0;
         bench.out=lean_alloc_sarray(1,0,bench.total);
         printf("wifi ready: %u sets in %u ms\n",bench.groups,bench.receive_ms);
-    } else if((g%3)!=0) return;
-    snprintf(msg,sizeof msg,"Slot %u   /   Wi-Fi\n\n%u of %u sets received\n%u bytes received\n\n%s",
-        bench.slot,g+1,bench.groups,(g+1)*GROUP_BYTES,bench.receiving?"Receiving shreds":"Rebuilding in Lean");
-    set_lines(0,6,msg);
+    }
+    block_meter(g+1);
 }
 
 static void block_start(uint32_t seq,int wifi) {
@@ -125,8 +145,9 @@ static void block_tick(void) {
         if(bench.wifi){
             printf("live OK slot=%u bytes=%u sets=%u repaired=%u wall_ms=%u wifi_ms=%u recover_ms=%u join_ms=%u verify_ms=%u read_ms=%u\n",
                 bench.slot,bench.total,bench.groups,bench.groups*4,wall,bench.receive_ms,bench.math_ms,bench.join_ms,bench.hash_ms,bench.read_ms);
-            snprintf(msg,sizeof msg,"Slot %u   /   Wi-Fi\n%u of %u shreds rebuilt\n%u bytes   SHA-256 matched\nWi-Fi   %u ms\nLean   %u ms\nTotal   %u ms",
-                bench.slot,bench.groups*4,bench.groups*32,bench.total,bench.receive_ms,bench.math_ms+bench.join_ms,wall);
+            snprintf(msg,sizeof msg,"Slot %u   /   SHA-256 matched\n%u of %u shreds rebuilt\n%u bytes assembled\nWi-Fi   %u.%03u s\nLean 4   %u.%03u s\nTotal   %u:%02u.%03u",
+                bench.slot,bench.groups*4,bench.groups*32,bench.total,bench.receive_ms/1000,bench.receive_ms%1000,
+                (bench.math_ms+bench.join_ms)/1000,(bench.math_ms+bench.join_ms)%1000,wall/60000,(wall/1000)%60,wall%1000);
             block_end(msg); return;
         }
         printf("slot OK 488744004 bytes=770386 sets=29 repaired=116 wall_ms=%u recover_ms=%u join_ms=%u verify_ms=%u read_ms=%u\n",
@@ -241,7 +262,6 @@ static void block_tick(void) {
     }
     bench.group++;
     bench.done=0;
-    snprintf(msg,sizeof msg,"Slot %u   /   %s\n\n%u of %u sets rebuilt\n%u shreds rebuilt\n%u bytes assembled\n%u ms elapsed",bench.slot,bench.wifi?"Wi-Fi":"recorded",bench.group,bench.groups,bench.group*4,(unsigned)lean_sarray_size(bench.out),sys_millis()-bench.start);
-    set_lines(0,6,msg);
+    block_meter(bench.groups);
     if(bench.group%5==0)printf("block progress: %u sets, %u bytes\n",bench.group,(unsigned)lean_sarray_size(bench.out));
 }
