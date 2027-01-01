@@ -1,6 +1,6 @@
 # Live Solana on BP26
 
-Programs → Live Solana requests one fresh FEC set per press. The recorded example has its own menu entry. There is no network fallback to a recording.
+Programs → Solana Shred Recovery requests a fresh mainnet FEC set over Wi-Fi. SELECT fetches another, CANCEL returns to Programs. The separate offline test build is the only one that contains a recording.
 
 The relay accepts the stock OS [signed WebSocket ticket](https://solana.com/breakpoint/badge/apps/docs) for one configured badge and the app ID lean. Serve /sample through TLS on 443, with RELAY_HOST equal to the exact public hostname and RELAY_BADGE equal to that badge's ID. Run server.py with Python 3.12+, cryptography and websockets 15. It listens on 127.0.0.1:18786 and receives raw UDP on 127.0.0.1:18787 only while handling a request. In deployments with ACTIVATE_PROVIDER=1, a systemd path unit watches /run/lean-shreds/request to start a short-lived receiver. Keep credentials outside the web process. The [LocalShred Lite proxy](https://github.com/dedicatednodes/shredstream-proxy/blob/master/docs/localshred-lite-setup.md) requires its own free activation. Its documented authentication channel is plaintext HTTP. Use a provider-specific credential only.
 

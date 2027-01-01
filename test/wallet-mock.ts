@@ -54,9 +54,10 @@ for (let i=0;i<64;i++) {
 }
 let streamMode='none';
 export function install(c: any) {
-  const batch=Buffer.concat(packets);
-  c.api['fs.size'] = c.fn((a: any) => [c.i(c.str(a[0])==='shreds.bin'?batch.length:-1)]);
-  c.api['fs.read'] = c.fn((a: any) => c.str(a[0])==='relay.txt'?[c.s('example.invalid')]:[c.s(batch.subarray(c.v2js(a[1]),c.v2js(a[1])+c.v2js(a[2]))) ]);
+  c.api['fs.read'] = c.fn((a: any) => {
+    if (c.str(a[0]) !== 'relay.txt') c.problems.push('Unexpected file read');
+    return [c.s('example.invalid')];
+  });
   c.api['ws.open'] = c.fn((a:any) => {
     if (c.str(a[0])!=='wss://example.invalid/sample') c.problems.push('Unexpected endpoint');
     const cb=a[a.length-1];
@@ -157,27 +158,17 @@ export function script(c: any) {
   key('right'); want('32 / 32 bytes match'); key('back');
   if (asked.length) bad('offline test made an RPC request');
   done();
-  begin('recover the mainnet capture in Lean');
-  key('down'); key('select'); want('5 of 32 missing', 'Slot 474338900');
-  key('select'); want('5 shreds restored','4935 bytes match');
-  key('up'); key('right'); key('select'); want('Need 32 pieces');
-  key('left'); log = []; key('select', 320); want('25 shreds restored','24675 bytes match');
-  key('select', 9); key('back'); key('select'); want('5 of 32 missing');
-  for (let i=1;i<=25;i++) {
-    if(i===1) for(let j=0;j<4;j++) key('left',1);
-    else key('right',1);
-    log = []; key('select', 12*i+2); want(i+' shreds restored', (987*i)+' bytes match');
-    if(log.join('').includes('mismatch')) bad('data mismatch');
-  }
-  key('back');
-  if (asked.length || sent.length) bad('recovery contacted the network');
-  none(); done();
-  begin('relay packet validation and Lean recovery');
-  key('down'); streamMode='wait'; key('select'); want('Waiting for the raw feed');
+  begin('single live Solana Shred Recovery entry and retry');
+  key('down'); key('down'); key('down');
+  want('Solana Shred Recovery');
+  if (/USB sample|Live Solana|Recover mainnet shreds/.test(log.join(' '))) bad('extra recovery menu entry');
+  streamMode='wait'; key('select'); want('Waiting for the raw feed');
   streamMode='bad'; key('select'); want('Invalid shred group');
   streamMode='corrupt'; key('select'); want('Byte mismatch');
   streamMode='test'; log=[]; key('select'); want('Slot 474338900','3948 bytes match the feed');
-  key('back'); key('down'); key('select'); want('Mainnet / USB sample','3948 bytes match the sample');
+  want('4 withheld shreds rebuilt');
+  log=[]; streamMode='wait'; key('select'); want('Waiting for the raw feed');
+  key('back'); streamMode='test'; log=[]; key('select'); want('3948 bytes match the feed');
   if(asked.length || sent.length) bad('relay touched wallet RPC');
   key('back'); key('back'); key('up'); key('up'); none(); done();
 

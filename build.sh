@@ -15,6 +15,7 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/Lean-Client/lean-Solana-c
 bun capture.mjs out/capture.bin out/app/capture.c
 mv out/capture.bin out/olean/test-shreds.bin
 one Recover
+one Offline
 one Fast
 one Hex & h=$!; one Sha512 & s=$!
 wait $h; wait $s
@@ -31,7 +32,8 @@ echo 'typedef lean_object *LO;' >> out/app/lean/lean.h
 bun shrink.mjs out/app
 # A separate install with no wallet or network capability.
 mkdir -p out/shreds/app
-cp -r out/app/{lean,rt.c,capture.c,recover_lean.c} shreds/{main.c,app.json} out/shreds/app/
+cp -r out/app/{lean,rt.c,recover_lean.c} shreds/{main.c,app.json} out/shreds/app/
+mv out/app/{offline_lean.c,capture.c} out/shreds/app/
 cp shreds/app.json out/shreds/
 "$sos/tools/cc/badge-cc" out/shreds/app -o out/shreds/app.wasm --report
 cp -r out/app out/checked

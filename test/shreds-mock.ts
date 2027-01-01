@@ -16,5 +16,10 @@ export function script(c: any) {
   key(0); key(3); key(4); tick(5); want('Need 32');
   key(2); key(4); tick(310); want('24675 bytes match');
   key(1); key(4); tick(62); want('4935 bytes match');
+  for (let i=1;i<=25;i++) {
+    if(i===1) for(let j=0;j<4;j++) key(2);
+    else key(3);
+    key(4); tick(12*i+2); want((987*i)+' bytes match');
+  }
   print('ok standalone recovery, cancel, limit, replay');
 }

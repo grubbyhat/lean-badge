@@ -97,36 +97,3 @@ static void live_start(uint32_t seq) {
     stream.socket = ws_open(url,NULL,0,live_event,(void *)(uintptr_t)seq);
     if (!stream.socket.ref) live_error("Could not open relay",0);
 }
-
-// Read an explicitly selected USB sample. Never substitute this for a Wi-Fi response.
-static void usb_start(uint32_t seq) {
-    stream.seq = seq;
-    stream.start = sys_millis();
-    stream.count = 0;
-    if (fs_size("shreds.bin") != 32*1203+4*1228) {
-        live_error("No complete USB sample",0);
-        return;
-    }
-    stream.rows = lean_alloc_array(0,36);
-}
-static void usb_tick(void) {
-    static uint8_t packet[1229];
-    for (unsigned j=0; j<4; j++) {
-        unsigned i=stream.count;
-        int n=i<32 ? 1203 : 1228;
-        int offset=i<32 ? i*1203 : 32*1203+(i-32)*1228;
-        if (fs_read_at("shreds.bin",offset,n,packet,sizeof packet)!=n || !live_accept(packet,n)) {
-            live_error("Invalid USB sample",0);
-            next();
-            return;
-        }
-    }
-    if (stream.count==36) {
-        obj rows=stream.rows;
-        stream.rows=NULL;
-        live_stop(0);
-        printf("USB sample slot %u set %u\n",stream.slot,stream.group);
-        state=lean_badge_sample(state,rows,bytes(stream.points,36),stream.slot,stream.group,stream.width);
-        next();
-    }
-}

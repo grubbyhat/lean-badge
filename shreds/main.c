@@ -4,7 +4,7 @@
 #include "badge.h"
 
 typedef lean_object *obj;
-extern obj initialize_Recover(uint8_t builtin);
+extern obj initialize_Offline(uint8_t builtin);
 extern obj shreds_start(uint32_t missing);
 extern obj shreds_key(obj job, uint32_t key);
 extern obj shreds_work(obj job);
@@ -60,7 +60,7 @@ static void draw(void) {
 }
 
 void on_start(void) {
-    obj res = initialize_Recover(1);
+    obj res = initialize_Offline(1);
     if (!lean_io_result_is_ok(res)) { badge_fail("Lean did not start"); return; }
     lean_dec_ref(res);
     ui_clear();
