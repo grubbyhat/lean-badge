@@ -17,6 +17,7 @@ mv out/capture.bin out/olean/test-shreds.bin
 one Recover
 one Offline
 one Fast
+one Slot
 one Hex & h=$!; one Sha512 & s=$!
 wait $h; wait $s
 one Sha256 & t=$!

@@ -1,6 +1,7 @@
 import Replay
 import Svm
 import Recover
+import Slot
 /-
 The app, in Lean. This file decides everything the badge shows, what each
 button does and what is asked of Solana. `lean -c` turns it into C, which is
@@ -62,6 +63,7 @@ inductive Screen where
   | replay (e : Entry) (at_ : Nat) (job : Replay.Job)
   | programs (at_ : Nat)
   | program (vault : Bool) (m : Svm.Machine) (playing : Bool)
+  | benchmark (result : String)
   | link (error : String)
   | recovery (r : Recover.Job)
   | vaultTestRun (v : VaultTest) (playing : Bool)
@@ -215,10 +217,14 @@ def press (s : State) (k : UInt32) : State :=
     if k == 5 then homeAt s 2
     else if k == 0 then { s with screen := .programs (i - 1) }
     else if k == 1 then { s with screen := .programs (if i < 3 then i + 1 else i) }
+    else if k == 3 && i == 3 then s.ask (.benchmark "") "block" ""
     else if k == 4 && i == 3 then s.ask (.link "") "live" ""
     else if k == 4 && i == 2 then s.go (.vaultTestRun (vaultTest false) true)
     else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
     else s
+  | .benchmark result =>
+    if k == 5 then s.go (.programs 3)
+    else if k == 4 && !result.isEmpty then s.ask (.benchmark "") "block" "" else s
   | .link why =>
     if k == 5 then s.go (.programs 3)
     else if k == 4 && !why.isEmpty then s.ask (.link "") "live" "" else s
@@ -276,6 +282,7 @@ def answer (s : State) (ok : Bool) (t : ByteArray) : State :=
       | some b => { s with balance := some b, note := "" }
       | none => { s with note := "Solana's answer made no sense" }
     else { s with note := if t == "denied".toUTF8 then "Needs a test run on Solana's badge site" else textOf t }
+  | .benchmark _ => s.go (.benchmark (textOf t))
   | .link _ => s.go (.link (textOf t))
   | .asking name =>
     if !ok then s.go (.failed (textOf t))
@@ -460,6 +467,7 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .history _ => "Sent"
   | .programs _ => "Programs"
+  | .benchmark _ => "Block replay"
   | .link _ => "Solana shreds"
   | .recovery _ => "Solana Shred Recovery"
   | .vaultTestRun .. => "Vault address"
@@ -492,6 +500,7 @@ def body (s : State) : String :=
         t := t ++ e.amount ++ "\n"
       return t
   | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\nSolana Shred Recovery"
+  | .benchmark t => if t.isEmpty then "Reading slot 488744004" else t
   | .link why => if !why.isEmpty then why else "Loading mainnet shreds\nHolding back 4 for comparison"
   | .recovery r =>
     let line := (if r.recorded then "Replay   /   Slot " else "Mainnet   /   Slot ") ++ decimal r.slot ++ "   /   Set " ++ decimal r.group ++ "\n"
@@ -520,7 +529,9 @@ def hint (s : State) : String :=
   match s.screen with
   | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
+  | .programs 3 => "SELECT live set   RIGHT full block"
   | .programs _ => "SELECT run it   CANCEL back"
+  | .benchmark t => if t.isEmpty then "CANCEL stop" else "SELECT repeat   CANCEL back"
   | .link why => if why.isEmpty then "CANCEL stop" else "SELECT retry   CANCEL back"
   | .recovery r => if r.working then "CANCEL stop" else if r.recorded then "SELECT replay   CANCEL back" else "SELECT fresh set   CANCEL back"
   | .vaultTestRun v playing =>

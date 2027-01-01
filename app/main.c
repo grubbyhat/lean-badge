@@ -202,6 +202,7 @@ static void lights(void)
 
 static void next(void);
 #include "live.h"
+#include "block.h"
 
 static void on_input(void *user, const char *text)
 {
@@ -304,7 +305,10 @@ static void next(void)
         snprintf(kind, sizeof kind, "%s", lean_string_cstr(k));
         lean_dec(k);
         if (stream.seq && stream.seq != seq) live_stop(1);
-        if (!strcmp(kind, "live")) {
+        if (bench.seq && bench.seq != seq) block_stop();
+        if (!strcmp(kind, "block")) {
+            block_start(seq);
+        } else if (!strcmp(kind, "live")) {
             live_start(seq);
         } else if (!strcmp(kind, "save")) {
             obj all = ASK(lean_badge_params);
@@ -416,6 +420,7 @@ void on_tick(int32_t ms)
     if (!state) {
         return;
     }
+    if (bench.seq) { block_tick(); return; }
     lights();
     if (stream.seq && stream.replay) {
         replay_tick();
