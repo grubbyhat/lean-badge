@@ -3,8 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lean Badge · Solana Breakpoint 2026</title>
-<meta name="description" content="Run the same Lean 4 wallet as the Solana Breakpoint badge in your browser. Sign a demo payment or step through Lean-SVM programs.">
-<link rel="stylesheet" href="style.css?ca=2"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?v=093"></script></head>
+<meta name="description" content="Rebuild a Solana mainnet block in Lean 4. Replay a recorded block in the emulator or install Lean on your Breakpoint badge for live blocks.">
+<link rel="stylesheet" href="style.css?ca=2"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?v=0121"></script></head>
 <body>
 <header>
 <div class="brand"><h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
@@ -48,10 +48,11 @@
 <h3>Move around</h3>
 <p>Lean opens automatically. Use the badge buttons or arrow keys. Enter selects and Esc goes back. Choose Home or press H to explore Solana OS. Choose Open Lean to return.</p>
 <button class="action" id="bootKey">BOOT · Home</button>
-<h3>Recover shreds</h3>
-<p>Choose <b>Programs → Solana Shred Recovery</b>. The browser replays a recorded mainnet set. On your own BP26, the same Lean code uses a fresh set over Wi-Fi.</p>
+<h3>Rebuild a block</h3>
+<p>Press <b>Select</b> on Block Replay to rebuild <a href="https://explorer.solana.com/block/488744004">slot 488744004</a>. Each tile is one set of shreds. Blue means the set is ready. Green means Lean rebuilt its four missing shreds and the badge checked them.</p>
+<p>On a physical BP26, choose <b>Live Block</b> to receive a fresh block over Wi-Fi. For a smaller example, choose <b>Programs → Shred Recovery</b>.</p>
 <h3>Send a payment</h3>
-<p>Choose Send. The demo fills in <b>dave</b> for dave.sns. Select the check mark to continue, or use Cancel to delete letters. Up and Down change the amount. Right lets you type one. Select twice to review and sign. Open Sent to watch Lean check the signature again.</p>
+<p>Choose Send SOL. The demo fills in <b>dave</b> for dave.sns. Select the check mark to continue, or use Cancel to delete letters. Up and Down change the amount. Right lets you type one. Select twice to review and sign. Open History to watch Lean check the signature again.</p>
 <h3>Run a program</h3>
 <p>In Programs, choose Counter or Vault. Select pauses the program, then advances one instruction at a time. Right resumes it.</p>
 <p>Choose <b>Vault address</b> to run the lean-svm address test. Right toggles between <b>vault</b> and <b>Vault</b>. Compare the two addresses.</p>
@@ -87,24 +88,26 @@ theorem signs_what_is_shown (payer hash m : ByteArray) (p : Pay)
   · cases h</pre>
 <h3>Where the proof ends</h3>
 <p>It relates the message to the app’s payment data. It doesn’t establish that the comparison follows every Solana rule, that an address was displayed correctly, or that the signer, name resolver or browser is secure.</p>
-<p><a href="https://github.com/grubbyhat/lean-badge/blob/767507b8cc2787c2a7a72e54879344c8924f9dd1/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53201114224">Build log ↗</a></p>
+<p><a href="https://github.com/grubbyhat/lean-badge/blob/767507b8cc2787c2a7a72e54879344c8924f9dd1/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53210281472">Build log ↗</a></p>
 <h3>Vault address</h3>
 <p>Under Programs, the badge derives a Solana program address using the same inputs as <a href="https://github.com/aeyakovenko/lean-svm/blob/b0afb6251806c138d244eee9cc485a2f3f67e682/Examples/PdaReturnData.lean#L135-L163">lean-svm’s published test</a>. It compares the result with the expected bump and all 32 address bytes. The badge runs the calculation. The original proof lives in lean-svm.</p>
-<h3>Solana Shred Recovery</h3>
-<p>Lean sets aside four data shreds and rebuilds their protected bytes from 28 data shreds and four coding shreds. It compares each result with the original. This checks reconstruction for one set. It doesn’t verify the slot’s finality.</p>
-<p><a href="https://github.com/grubbyhat/lean-badge/blob/ef1d06af42b48b9596234cf28e81c9d8596b228d/lean/Recover.lean">Read Recover.lean ↗</a> &nbsp; <a href="https://github.com/Lean-Client/lean-Solana-client/blob/2cfd4ace3d3f60ac24d031bf961a4073781c4d07/tests/blocks/mainnet-set-474338900-416.shreds">Replay source ↗</a></p>
+<h3>How the block is checked</h3>
+<p>The relay leaves out four data shreds from each set of 32. Lean uses the other 28 and four recovery shreds to rebuild them, checks the headers and assembles the entire block. The count shows recovered shreds out of all data shreds.</p>
+<p>The badge checks the restored rows and compares SHA-256 digests of the assembled data with the original. The browser uses a recording with 116 of 928 shreds withheld. These checks test the reconstruction. They don’t establish consensus or prove the algorithm correct for every input.</p>
+<p><a href="https://github.com/grubbyhat/lean-badge/blob/72315a16aa8c180682bcd1f9176c91a3cb4596ce/lean/Slot.lean">Read Slot.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/blob/72315a16aa8c180682bcd1f9176c91a3cb4596ce/lean/Recover.lean">Read Recover.lean ↗</a></p>
 <h3>Check the build</h3>
-<p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening the wallet. The emulator runs the unmodified v0.9.3 binary.</p><code id="hash"></code>
+<p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening Lean. The emulator runs the unmodified v0.12.1 binary.</p><code id="hash"></code>
 </dialog>
 <dialog id="install" aria-labelledby="installTitle">
 <button class="close" aria-label="Close">×</button>
-<h2 id="installTitle">Live shreds on your BP26</h2>
-<p>Get a fresh set of Solana mainnet shreds over Wi-Fi and rebuild four withheld shreds on the badge. No SOL needed.</p>
-<a class="action" download href="lean-badge-app.zip">Download Lean 0.9.3 ↓</a>
+<h2 id="installTitle">Live Block on your BP26</h2>
+<p>Rebuild a full Solana block in Lean on your badge. Each run requests a new block over Wi-Fi. No SOL or provider account needed.</p>
+<a class="action" download href="lean-badge-app.zip">Download Lean 0.12.1 ↓</a>
 <ol><li>Connect your badge by USB, join Wi-Fi and close any serial monitors. Use Solana OS 2.5.1 or later.</li>
 <li>Open <a href="https://solana.com/breakpoint/badge/apps/submit" target="_blank" rel="noopener">Solana’s badge editor ↗</a> in desktop Chrome or Edge. Sign in with X linked, drop in the ZIP and choose <b>Run on badge</b>. Keep the app ID unchanged.</li>
-<li>Open <b>Programs → Solana Shred Recovery</b>. Press SELECT for another set. Run the draft again to renew network access after 12 hours.</li></ol>
+<li>Open <b>Lean</b> and press <b>SELECT</b> on <b>Live Block</b>. Press it again after the result for a new block. Run the draft again after 12 hours to renew network access.</li></ol>
 <p>App ID taken? Use the <a download href="lean-bp26.zip">Lean BP26 alternate ZIP</a>. It installs separately with a new wallet. Keep your original app installed.</p>
+<p>If the relay is busy or no complete block arrives, press SELECT to retry. The badge accepts blocks of up to 40 sets.</p>
 <p>If the USB transfer times out, close the editor, reconnect the badge and let it finish joining Wi-Fi before you retry.</p>
 <p>Payments on hardware use real SOL. The badge lacks secure key storage. Keep any balance small. Removing an app can erase its wallet.</p>
 <p>Live data via <a href="https://www.dedicatednodes.io/jito-shredstream-alternative/">DedicatedNodes LocalShred Lite ↗</a>. The relay checks Solana OS’s signed badge and account IDs and limits requests. It gets no wallet key or payment data.</p>

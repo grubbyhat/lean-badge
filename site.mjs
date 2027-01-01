@@ -1,7 +1,8 @@
 import {simulation} from './network.mjs'
-const digest='9f0beec2e667eee9589752e9d8250540a6ae79e91c062c3df55eb6d6ff4213cd'
+const digest='54b7ec903968bf296da2ecbebbb9bd9eb5de1b2589481cdeb5a2ea6492331596'
 const osHash='33f0bf42cda8d9592e9f9e95430ddc5c25ba2b19532df1f8fa03411685d50877'
-const manifestHash='3b0d0291dc8443904ffd3224cf31c1f7e3865635982098aa3a3165f3d9c91a46'
+const manifestHash='1dad2ba3cc37044593fc28b1b42fb942c1e223e722542e889d411337a68b7ae9'
+const blockHashes=['d0abffb1043f4e745efcb528218a3fe55588b152385b9d7134ecf3b55ce878ef','dcb48d40cf1b0bdd8d2859f73548f20ad6d16e82a1bdcb97d60a71052434dd7c','fa6191bc91f5971f23e6a3ea8bd589632426b03dbc0187cabf611cc51caf711d','bfd40d7ded124fe13b2e5b5b90c112ab6ccac0e0e262aed44f86a42e7c2e33ce']
 const captureHash='93d707393f4e8d97418b8ddcb396703eb5c4623aa3cc2ca50f88a6c806e2420b'
 const $=s=>document.querySelector(s)
 const board=$('#board'),loading=$('#loading'),ctx=$('canvas').getContext('2d',{alpha:false})
@@ -125,7 +126,7 @@ function guideLean(data){
     os.ccall('emu_console',null,['string'],['key '+pending.shift()])
   }
   recipient=entering
-  guide(entering?'Select the check mark to continue. Cancel deletes a letter.':'Open Programs → Solana Shred Recovery to try a replay. Install for live shreds.')
+  guide(entering?'Select the check mark to continue. Cancel deletes a letter.':'Select replays a recorded block. Install on your badge for live blocks.')
 }
 function draw(){
   if(!os)return
@@ -186,7 +187,7 @@ async function asset(path,hash){
   return data
 }
 async function start(){
-  const [firmware,manifest,binary,recording]=await Promise.all([asset('os/solana-os.wasm',osHash),asset('app.json',manifestHash),asset('app.wasm',digest),asset('mainnet.bin',captureHash)])
+  const [firmware,manifest,binary,recording,...block]=await Promise.all([asset('os/solana-os.wasm',osHash),asset('app.json',manifestHash),asset('app.wasm',digest),asset('mainnet.bin',captureHash),...blockHashes.map((hash,i)=>asset('slot'+i+'.bin',hash))])
   // No firmware requests leave this page. Keep emulator storage in memory.
   window.fetch=simulation(firmware)
   const str=s=>({t:1,h:Array.from(new TextEncoder().encode(s+'\0'),x=>x.toString(16).padStart(2,'0')).join('')})
@@ -207,6 +208,7 @@ async function start(){
   os.FS.mkdirTree(dir+'/files')
   os.FS.writeFile(dir+'/files/relay.txt',new TextEncoder().encode('replay'))
   os.FS.writeFile(dir+'/files/mainnet.bin',recording)
+  block.forEach((bytes,i)=>os.FS.writeFile(dir+'/files/slot'+i+'.bin',bytes))
   // Launch once after mounting the app. BOOT and Cancel stay under OS control.
   run()
   for(let i=0;i<80&&!inLean();i++)await new Promise(r=>setTimeout(r,25))
