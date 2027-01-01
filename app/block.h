@@ -8,10 +8,12 @@ extern obj lean_slot_append(obj,obj,uint32_t);
 static struct {
     obj rows, job, out;
     uint32_t seq, start, group, done, read_ms, math_ms, join_ms, hash_ms;
+    int32_t payload_ref;
     uint8_t expected[32];
 } bench;
 
 static void block_stop(void) {
+    if (bench.payload_ref) sos_unref(bench.payload_ref);
     if (bench.job) lean_dec(bench.job);
     if (bench.rows) lean_dec(bench.rows);
     if (bench.out) lean_dec(bench.out);
@@ -39,9 +41,22 @@ static void block_tick(void) {
     char msg[196];
     uint32_t t=sys_millis();
     if (bench.group==29) {
+        // Both copy and hash cost one host step per four bytes. Do each
+        // in a separate tick to stay inside the 200,000 host step limit.
+        if (!bench.payload_ref) {
+            if (lean_sarray_size(bench.out)!=770386) {
+                block_end("Payload length mismatch"); return;
+            }
+            sos_push_str((const char *)lean_sarray_cptr(bench.out),770386);
+            bench.payload_ref=sos_ref();
+            if (!bench.payload_ref) {block_end("Payload copy failed");return;}
+            bench.hash_ms+=sys_millis()-t;
+            return;
+        }
         uint8_t got[32];
-        if (lean_sarray_size(bench.out)!=770386 ||
-            crypto_sha256(lean_sarray_cptr(bench.out),770386,got)<0 || memcmp(got,digest,32)) {
+        badge__fn("crypto.sha256");
+        sos_push_ref(bench.payload_ref);
+        if (badge__call_bytes(1,got,32)<0 || memcmp(got,digest,32)) {
             block_end("Payload hash mismatch"); return;
         }
         uint32_t end=sys_millis(),wall=end-bench.start;
