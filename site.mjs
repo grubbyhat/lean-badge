@@ -1,7 +1,7 @@
 import {simulation} from './network.mjs'
-const digest='9a1a73503d1e48287bf0f2d76a4d758f701c2a0d4bc612be47db7c1727c73fd4'
+const digest='504e1c0a85ae05d8f4dbc22d0e636d2e1d623f489ae19772d22affde8d45ef2e'
 const osHash='33f0bf42cda8d9592e9f9e95430ddc5c25ba2b19532df1f8fa03411685d50877'
-const manifestHash='4e0e7e4cc660f2cb62f31a7e04e9ff464654c6e9ffd06eb3344ba7c15baceb87'
+const manifestHash='760225d89982b51172d00daa966bc2f5ea0f12d4cba590d96a69720e5af4a98a'
 const $=s=>document.querySelector(s)
 const board=$('#board'),loading=$('#loading'),ctx=$('canvas').getContext('2d',{alpha:false})
 const mint=$('#mint'),copyStatus=$('#copyStatus')
@@ -200,11 +200,7 @@ async function start(){
   const dir='/sdcard/hh/apps/lean'
   os.FS.mkdirTree(dir)
   os.FS.writeFile(dir+'/app.json',manifest)
-  // v0.6.0 main.c on_tick: stop after one Lean step even on fast hosts.
-  // The full input digest was checked above. Replace only the C loop condition
-  // (elapsed > 49) with true. Neither Lean functions nor firmware are changed.
-  if(binary.slice(12851,12856).join()!=='65,49,75,13,1')throw Error('Unexpected tick loop')
-  binary.set([0x1a,0x41,1],12851)
+  // Mount the exact release bytes. The app yields after each step on all hosts.
   os.FS.writeFile(dir+'/app.wasm',binary)
   // Launch once after mounting the app. BOOT and Cancel stay under OS control.
   run()

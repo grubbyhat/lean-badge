@@ -4,7 +4,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lean Badge · Solana Breakpoint 2026</title>
 <meta name="description" content="Run the same Lean 4 wallet as the Solana Breakpoint badge in your browser. Sign a demo payment or step through Lean-SVM programs.">
-<link rel="stylesheet" href="style.css?ca=1"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?ca=1"></script></head>
+<link rel="stylesheet" href="style.css?ca=1"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?v=070"></script></head>
 <body>
 <header>
 <div class="brand"><h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
@@ -52,6 +52,7 @@
 <p>Choose Send. The demo fills in <b>dave</b> for dave.sns. Select the check mark to continue, or use Cancel to delete letters. Up and Down change the amount. Right lets you type one. Select twice to review and sign. Open Sent to watch Lean check the signature again.</p>
 <h3>Run a program</h3>
 <p>In Programs, choose Counter or Vault. Select pauses the program, then advances one instruction at a time. Right resumes it.</p>
+<p>Choose <b>Vault address</b> to run the lean-svm address test. Right toggles between <b>vault</b> and <b>Vault</b>. Compare the two addresses.</p>
 <p>Reloading clears demo data. Cloud services and real payments are disconnected. <a href="https://github.com/solana-foundation/solana-os/tree/f18d4d7335ccc492a538d7632f102a8a9345869b/emulator">Solana OS source ↗</a> · <a href="os/LICENSE">License</a></p>
 </dialog>
 <dialog id="proof" aria-labelledby="proofTitle">
@@ -84,18 +85,20 @@ theorem signs_what_is_shown (payer hash m : ByteArray) (p : Pay)
   · cases h</pre>
 <h3>Where the proof ends</h3>
 <p>It relates the message to the app’s payment data. It doesn’t establish that the comparison follows every Solana rule, that an address was displayed correctly, or that the signer, name resolver or browser is secure.</p>
-<p><a href="https://github.com/grubbyhat/lean-badge/blob/268e57bee09db4f9e83244b2e22577c32af0fb34/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53060764479">Build log ↗</a></p>
+<p><a href="https://github.com/grubbyhat/lean-badge/blob/767507b8cc2787c2a7a72e54879344c8924f9dd1/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53190570896">Build log ↗</a></p>
+<h3>Vault address</h3>
+<p>Under Programs, the badge derives a Solana program address using the same inputs as <a href="https://github.com/aeyakovenko/lean-svm/blob/b0afb6251806c138d244eee9cc485a2f3f67e682/Examples/PdaReturnData.lean#L135-L163">lean-svm’s published test</a>. It compares the result with the expected bump and all 32 address bytes. The badge runs the calculation. The original proof lives in lean-svm.</p>
 <h3>Check the build</h3>
-<p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening the wallet. The download matches v0.6.0. On the virtual SD card only, a three-byte change in the C timer loop makes it yield after each step to stay under the instruction limit. The Lean code is unchanged.</p><code id="hash"></code>
+<p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening the wallet. The emulator runs the unmodified v0.7.0 binary.</p><code id="hash"></code>
 </dialog>
 <dialog id="install" aria-labelledby="installTitle">
 <button class="close" aria-label="Close">×</button>
 <h2 id="installTitle">Install on a BP26</h2>
 <p>On the physical badge, Lean sends real SOL. Keep the balance small. Removing the app may erase its wallet.</p>
-<a class="action" download href="lean-badge-app.zip">Download Lean 0.6.0 ↓</a>
-<ol><li>Connect your badge over USB and join Wi-Fi.</li>
-<li>Sign in to <a href="https://solana.com/breakpoint/badge/apps/submit">Solana’s badge editor ↗</a> with X linked. Drop in the ZIP and select <b>Run on badge</b>.</li>
-<li>To open it again, find Apps on the second page of the badge and select Lean.</li></ol>
+<a class="action" download href="lean-badge-app.zip">Download Lean 0.7.0 ↓</a>
+<ol><li>Use Chrome or Edge on a computer. Connect your BP26 with a USB data cable, join Wi-Fi and check that Solana OS is 2.3.0 or newer.</li>
+<li>Sign in to <a href="https://solana.com/breakpoint/badge/apps/submit">Solana’s badge editor ↗</a> with X linked. Drop in the ZIP, select <b>Run on badge</b> and choose the badge’s serial port when prompted.</li>
+<li>Reopen it from <b>Apps → Lean</b> on page two. Try <b>Programs → Vault address</b> without funding the wallet.</li></ol>
 <p>Each test run provides 12 hours of network access. Repeat the editor step to renew it. Keep the installed app in place.</p>
 </dialog>
 </body></html>
