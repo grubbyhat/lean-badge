@@ -29,11 +29,15 @@ The browser opens **Block Replay** on a recorded mainnet slot, [488744004](https
 
 ## What is proved
 
+[`Reconstruction.whole_block`](proof/Block.lean) covers the entire payload for [Live Block’s supported layout](proof/README.md). Given 28 surviving data rows and four correct coding rows per set, valid headers and the correct total size, the Lean recovery and assembly functions reproduce the original payload byte for byte. Sets can contain arbitrary data. The result assumes the fixed missing positions 0, 1, 2 and 31, and 1–40 ordered sets. It does not rely on the relay’s SHA-256 result.
+
+The proof uses Lean’s `native_decide` for finite checks, which adds trust in Lean’s compiler and runtime. The C host, network, block authenticity and consensus are outside the theorem. Check the proof with `bash proof/check.sh` using Lean 4.36.0. The checker imports the app’s actual recovery routines and prints the theorem dependencies.
+
 [`Wallet.signs_what_is_shown`](lean/Wallet.lean): a payment's bytes are approved for signing only if, read back, they pay exactly the amount and the address of the payment on screen, from this wallet, and do nothing else but leave a note.
 
 Lean checks this proof on every build, and the build prints the axioms it rests on.
 
-**Not proved, only tested:** block reconstruction, the signature maths, the `.sns` lookup, the sBPF machine, and the C that joins Lean to the badge. The badge's own software checks each signature before it is sent. No one has audited this.
+**Not proved, only tested:** the signature maths, the `.sns` lookup, the sBPF machine, and the C that joins Lean to the badge. The badge's own software checks each signature before it is sent. No one has audited this.
 
 ## Check it yourself
 

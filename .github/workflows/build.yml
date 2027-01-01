@@ -27,8 +27,12 @@ jobs:
           ) & sos=$!
           wait $lean; wait $sos
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Verify block reconstruction
+        run: bash proof/check.sh
       - name: Build
-        run: bash build.sh "$RUNNER_TEMP/sos"
+        run: |
+          bash build.sh "$RUNNER_TEMP/sos"
+          sha256sum out/app.wasm
       - name: Test on the fake badge
         run: bash test.sh "$RUNNER_TEMP/sos"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
