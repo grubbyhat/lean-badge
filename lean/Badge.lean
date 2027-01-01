@@ -97,6 +97,8 @@ structure State where
   last : ByteArray
   /-- What is left to read of the saved list. -/
   saved : ByteArray
+  -- 0 live, 1 browser fixture, 2 live with optional local benchmark.
+  sourceMode : UInt32
 
 def tab : UInt8 := 9
 
