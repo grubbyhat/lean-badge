@@ -89,4 +89,89 @@ theorem assembly_loop (g : Slot.Group) (out : ByteArray) (group slot groups tota
   rw [ok]
   rfl
 
+structure Headers (d : DataRows) (group slot groups : UInt32) : Prop where
+  valid : ∀ i, i < 32 → invalid (d i) slot (group.toNat*32) (groups.toNat*32-1) i = false
+  lengths : ∀ i, i < 32 → 88 ≤ lengthField (d i) ∧ lengthField (d i) ≤ 1051
+
+theorem assemble_exact {d : DataRows} {rows : Rows} (h : Encoded d rows)
+    (out : ByteArray) (group slot groups total : UInt32)
+    (ok : badCount group groups total = false)
+    (hd : Headers d group slot groups)
+    (fit : out.size + (payload d 32).size ≤ total.toNat) :
+    (Slot.assemble (rebuild rows) out group slot groups total).data =
+      out.data ++ payload d 32 := by
+  rw [assembly_loop _ _ _ _ _ _ ok]
+  let P := fun n (z : State) => z.1 = none ∧ z.2.data = out.data ++ payload d n
+  have inv : P 32 (forIn [:32] (none,out)
+      (appendStep (rebuild rows) group slot groups total) : Id State) := by
+    apply loop P (by decide)
+    · exact ⟨rfl, by simp [payload]⟩
+    intro i z _ hi hz
+    obtain ⟨lo,up⟩ := hd.lengths i hi
+    have len := fragment_size _ (h.width i hi) lo up
+    have pos : z.2.size = out.size + (payload d i).size := by
+      change z.2.data.size = out.data.size + _
+      rw [hz.2, Array.size_append]
+    have bound := payload_le d (show i+1 ≤ 32 by omega)
+    rw [payload, Array.size_append, len] at bound
+    have fits : ¬(z.2.size + (lengthField (d i) - 88) > total.toNat) := by omega
+    unfold appendStep
+    rw [(group_exact h).2 i hi]
+    simp only [hd.valid i hi, decide_eq_false fits, Bool.false_or, Bool.false_eq_true,
+      ↓reduceIte]
+    refine ⟨_, rfl, rfl, ?_⟩
+    dsimp only
+    rw [copy_exact _ _ lo, hz.2, payload, Array.append_assoc]
+  unfold finish
+  rw [inv.1]
+  exact inv.2
+
+-- Sequence of genuine Slot.start / Slot.advance / Slot.assemble calls.
+-- The C host supplies the rows and metadata for each group in increasing order.
+def runBlock (rows : Nat → Rows) (slot groups total : UInt32) : Nat → ByteArray
+  | 0 => ByteArray.emptyWithCapacity total.toNat
+  | n+1 => Slot.assemble (rebuild (rows n)) (runBlock rows slot groups total n)
+      n.toUInt32 slot groups total
+
+structure ValidBlock (d : Nat → DataRows) (rows : Nat → Rows)
+    (slot groups total : UInt32) : Prop where
+  count : 1 ≤ groups.toNat ∧ groups.toNat ≤ 40
+  size : (original d groups.toNat).size = total.toNat
+  limit : total.toNat ≤ 1232640
+  encoded : ∀ i, i < groups.toNat → Encoded (d i) (rows i)
+  headers : ∀ i, i < groups.toNat → Headers (d i) i.toUInt32 slot groups
+
+theorem block_prefix {d : Nat → DataRows} {rows : Nat → Rows}
+    {slot groups total : UInt32} (h : ValidBlock d rows slot groups total)
+    (n : Nat) (hn : n ≤ groups.toNat) :
+    (runBlock rows slot groups total n).data = original d n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    have prev := ih (by omega)
+    have ok : badCount n.toUInt32 groups total = false := by
+      have c := h.count
+      have l := h.limit
+      have nval : n.toUInt32.toNat = n := by
+        rw [Nat.toUInt32, UInt32.toNat_ofNat]
+        exact Nat.mod_eq_of_lt (by omega)
+      simp only [badCount, Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
+      omega
+    have fit : (runBlock rows slot groups total n).size +
+        (payload (d n) 32).size ≤ total.toNat := by
+      have bound := original_le d hn
+      rw [original, Array.size_append, h.size] at bound
+      change (runBlock rows slot groups total n).data.size + _ ≤ _
+      rwa [prev]
+    rw [runBlock, assemble_exact (h.encoded n hn) _ _ _ _ _ ok (h.headers n hn) fit,
+      prev, original]
+
+/-- For every supported valid encoding, all the assembled bytes are the original
+payload in order. This does not depend on any hash equality or the relay's result. -/
+theorem whole_block {d : Nat → DataRows} {rows : Nat → Rows}
+    {slot groups total : UInt32} (h : ValidBlock d rows slot groups total) :
+    (runBlock rows slot groups total groups.toNat).data = original d groups.toNat :=
+  block_prefix h _ (Nat.le_refl _)
+
+#print axioms whole_block
 end Reconstruction

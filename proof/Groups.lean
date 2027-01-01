@@ -169,6 +169,10 @@ theorem group_exact (he : Encoded d rows) :
     have e : i = 31 := by simpa using h
     subst i
     exact hc 3 (by omega)
+  have hne : i ≠ 31 := by
+    intro h
+    have yes : (i == 31) = true := by simp [h]
+    contradiction
   have hlt : i-3 < 28 := by omega
   have eq : i-3+3 = i := by omega
   apply bytes_eq _ _ ((he.size (i-3) (by omega)).trans (he.width i hi).symm)
