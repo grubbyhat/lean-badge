@@ -76,9 +76,10 @@ def appendStep (g : Slot.Group) (group slot groups total : UInt32)
 def badCount (group groups total : UInt32) : Bool :=
   groups == 0 || groups > 40 || group >= groups || total > 1232640
 
-def finish (z : State) := match z.1 with
-  | some r => r
-  | none => z.2
+def finish (z : State) : ByteArray := Id.run do
+  match z.1 with
+  | some r => return r
+  | none => return z.2
 
 theorem assembly_loop (g : Slot.Group) (out : ByteArray) (group slot groups total : UInt32)
     (ok : badCount group groups total = false) :
@@ -87,6 +88,8 @@ theorem assembly_loop (g : Slot.Group) (out : ByteArray) (group slot groups tota
   unfold badCount at ok
   unfold Slot.assemble
   simp only [ok, Bool.false_eq_true, ↓reduceIte]
+  unfold finish appendStep invalid lengthField selectRow
+  dsimp only
   rfl
 
 structure Headers (d : DataRows) (group slot groups : UInt32) : Prop where
@@ -152,11 +155,22 @@ theorem block_prefix {d : Nat → DataRows} {rows : Nat → Rows}
     have ok : badCount n.toUInt32 groups total = false := by
       have c := h.count
       have l := h.limit
-      have nval : n.toUInt32.toNat = n := by
-        rw [Nat.toUInt32, UInt32.toNat_ofNat]
-        exact Nat.mod_eq_of_lt (by omega)
-      simp only [badCount, Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
-      omega
+      have a : groups ≠ 0 := by
+        intro e
+        rw [e] at c
+        simp at c
+      have b : ¬groups > 40 := by
+        change ¬ (40:Nat) < groups.toNat
+        omega
+      have e : ¬ n.toUInt32 ≥ groups := by
+        change ¬ groups.toNat ≤ n % 4294967296
+        rw [Nat.mod_eq_of_lt (by omega)]
+        omega
+      have f : ¬total > 1232640 := by
+        change ¬ (1232640:Nat) < total.toNat
+        omega
+      simp only [badCount, beq_eq_false_iff_ne.mpr a, decide_eq_false b, decide_eq_false e,
+        decide_eq_false f, Bool.false_or]
     have fit : (runBlock rows slot groups total n).size +
         (payload (d n) 32).size ≤ total.toNat := by
       have bound := original_le d hn
