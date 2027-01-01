@@ -86,4 +86,13 @@ def Job.key (r : Job) (k : UInt32) : Job :=
   else if k == 1 then {missing := 5}
   else r
 
+-- Narrow interface for the standalone, offline app. The standalone build
+-- links this module, the public recording and the runtime only.
+@[export shreds_start] def startC (n : UInt32) : Job := {missing := min 26 (max 1 n.toNat)}
+@[export shreds_key] def keyC (j : Job) (k : UInt32) : Job := j.key k
+@[export shreds_work] def stepC (j : Job) : Job := j.step
+@[export shreds_view] def viewC (j : Job) : UInt32 :=
+  (j.missing + j.done * 256 + j.used * 65536 +
+    (if j.failed then 33554432 else if j.working then 16777216 else 0)).toUInt32
+
 end Recover

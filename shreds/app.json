@@ -1,0 +1,12 @@
+{
+  "id": "lean-shreds",
+  "name": "Lean Shreds",
+  "version": "0.1.0",
+  "author": "@grubbyhat",
+  "summary": "Recover missing Solana mainnet data shreds in Lean 4 from a recorded set.",
+  "icon": "charge",
+  "accent": "386EE0",
+  "category": "demos",
+  "lang": "c",
+  "permissions": []
+}

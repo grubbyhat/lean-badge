@@ -29,6 +29,11 @@ bun -e 'const s=await Bun.file(process.argv[1]).text(); const l=s.match(/\/\*[\s
 sed -i -E 's/\bv___x_([0-9]+)_\b/x\1/g; s/\blean_object\*/LO/g; s/^LEAN_EXPORT //; s/^[ \t]+//; /^$/d' out/app/*_lean.c
 echo 'typedef lean_object *LO;' >> out/app/lean/lean.h
 bun shrink.mjs out/app
+# A separate install with no wallet or network capability.
+mkdir -p out/shreds/app
+cp -r out/app/{lean,rt.c,capture.c,recover_lean.c} shreds/{main.c,app.json} out/shreds/app/
+cp shreds/app.json out/shreds/
+"$sos/tools/cc/badge-cc" out/shreds/app -o out/shreds/app.wasm --report
 cp -r out/app out/checked
 sed -i '/#define NDEBUG/d' out/checked/lean/config.h
 failed() { grep -hE 'error|undefined' out/app.txt out/checked.txt | sed 's/.*undefined/undefined/' | sort | uniq -c; exit 1; }
