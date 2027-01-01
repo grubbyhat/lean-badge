@@ -1,6 +1,6 @@
 import Groups
 namespace Reconstruction
-set_option maxHeartbeats 2000000
+set_option maxHeartbeats 350000
 set_option maxRecDepth 4096
 
 abbrev DataRows := Nat → ByteArray
@@ -86,7 +86,7 @@ theorem assembly_loop (g : Slot.Group) (out : ByteArray) (group slot groups tota
       finish (forIn [:32] (none,out) (appendStep g group slot groups total) : Id State) := by
   unfold badCount at ok
   unfold Slot.assemble
-  rw [ok]
+  simp only [ok, Bool.false_eq_true, ↓reduceIte]
   rfl
 
 structure Headers (d : DataRows) (group slot groups : UInt32) : Prop where

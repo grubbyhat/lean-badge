@@ -9,7 +9,8 @@ for m in Recover Fast Slot; do
   lean -R lean -o "$d/$m.olean" "lean/$m.lean"
 done
 for m in Algebra Bytes Groups Block; do
-  lean -R proof -o "$d/$m.olean" "proof/$m.lean" | tee "$d/$m.log"
+  echo "Checking $m"
+  timeout 75 lean -j 2 -R proof -o "$d/$m.olean" "proof/$m.lean" | tee "$d/$m.log"
 done
 grep -F "'Reconstruction.whole_block' depends on axioms" "$d/Block.log" >/dev/null
 if grep -w 'sorryAx' "$d"/*.log; then
