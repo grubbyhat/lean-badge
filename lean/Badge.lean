@@ -568,8 +568,7 @@ def qr (s : State) : String :=
   | .link _ =>
     if rows.size != 36 || points.size != 36 || (width != 987 && width != 923) || slot == 0 ||
        slot >= 2147483648 || group >= 32768 then s.go (.link "Invalid group")
-    else s.go (.recovery {missing := 4, working := true, rows, points, width := width.toNat,
-      slot := slot.toNat, group := group.toNat})
+    else s.go (.recovery {missing := 4, working := true, rows, points, width := width.toNat, slot := slot.toNat, group := group.toNat})
   | _ => s
 
 @[export lean_badge_work] def workC (s : State) : State := step s .work

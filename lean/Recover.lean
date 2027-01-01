@@ -85,8 +85,7 @@ def Job.step (r : Job) : Job := Id.run do
   if stop < 32 then return {r with partialRow := b, used := stop}
   -- The withheld original is only consulted after all 32 inputs were combined.
   if b != r.read x then return {r with working := false, failed := true}
-  return { r with working := r.done + 1 < r.missing, rebuilt := r.rebuilt.push b,
-    weights := ByteArray.emptyWithCapacity 0, partialRow := ByteArray.emptyWithCapacity 0, used := 0 }
+  return { r with working := r.done + 1 < r.missing, rebuilt := r.rebuilt.push b, weights := ByteArray.emptyWithCapacity 0, partialRow := ByteArray.emptyWithCapacity 0, used := 0 }
 
 def Job.key (r : Job) (k : UInt32) : Job :=
   if r.working then r
