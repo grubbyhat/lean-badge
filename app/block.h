@@ -7,7 +7,7 @@ extern obj lean_slot_append(obj,obj,uint32_t);
 #define GROUP_BYTES (987*32 + 32)
 static struct {
     obj rows, job, out;
-    uint32_t seq, start, group, done, read_ms, math_ms, join_ms, hash_ms;
+    uint32_t seq, start, group, done, read_ms, math_ms, join_ms, hash_ms, wall_ms;
     int32_t payload_ref;
     uint8_t expected[32];
 } bench;
@@ -40,6 +40,14 @@ static void block_tick(void) {
     static const uint8_t digest[32]={0x12,0x1e,0xf2,0x48,0x20,0x13,0xa2,0x22,0x1d,0x3c,0x80,0x33,0xee,0x78,0x66,0xba,0x03,0xea,0x85,0x95,0x30,0x2d,0x79,0xcd,0x8a,0x9b,0x69,0x68,0x47,0x49,0xa6,0x27};
     char msg[196];
     uint32_t t=sys_millis();
+    // Logging and display also consume host steps. Render on a fresh tick.
+    if (bench.group==30) {
+        uint32_t wall=bench.wall_ms;
+        printf("slot OK 488744004 bytes=770386 sets=29 repaired=116 wall_ms=%u recover_ms=%u join_ms=%u verify_ms=%u read_ms=%u\n",
+            wall,bench.math_ms,bench.join_ms,bench.hash_ms,bench.read_ms);
+        snprintf(msg,sizeof msg,"Slot 488744004   /   29 sets\n116 of 928 shreds rebuilt\n770386 bytes   SHA-256 matched\n\nLean work   %u ms\nTotal   %u ms",bench.math_ms+bench.join_ms,wall);
+        block_end(msg); return;
+    }
     if (bench.group==29) {
         // Both copy and hash cost one host step per four bytes. Do each
         // in a separate tick to stay inside the 200,000 host step limit.
@@ -59,12 +67,11 @@ static void block_tick(void) {
         if (badge__call_bytes(1,got,32)<0 || memcmp(got,digest,32)) {
             block_end("Payload hash mismatch"); return;
         }
-        uint32_t end=sys_millis(),wall=end-bench.start;
+        uint32_t end=sys_millis();
+        bench.wall_ms=end-bench.start;
         bench.hash_ms+=end-t;
-        printf("slot OK 488744004 bytes=770386 sets=29 repaired=116 wall_ms=%u recover_ms=%u join_ms=%u verify_ms=%u read_ms=%u\n",
-            wall,bench.math_ms,bench.join_ms,bench.hash_ms,bench.read_ms);
-        snprintf(msg,sizeof msg,"Slot 488744004   /   29 sets\n116 of 928 shreds rebuilt\n770386 bytes   SHA-256 matched\n\nLean work   %u ms\nTotal   %u ms",bench.math_ms+bench.join_ms,wall);
-        block_end(msg); return;
+        bench.group++;
+        return;
     }
     if (!bench.job) {
         uint8_t buf[987*4+1];
