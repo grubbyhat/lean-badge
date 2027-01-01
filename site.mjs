@@ -69,9 +69,17 @@ for(const link of document.querySelectorAll('[data-open]')){
 }
 
 const run=()=>os.ccall('emu_console',null,['string'],['lua run lean'])
-$('#openLean').onclick=e=>{e.currentTarget.blur();if(ready&&os.ccall('emu_current_app','string',[],[])!=='lua')run()}
+const shortcut=$('#openLean')
+const inLean=()=>os.ccall('emu_current_app','string',[],[])==='lua'
+shortcut.onclick=()=>{
+  shortcut.blur()
+  if(!ready)return
+  if(inLean())tap(6)
+  else run()
+}
 $('#bootKey').onclick=()=>{$('#guide').close();tap(6)}
 const tip=$('#tip'),intro=tip.innerHTML
+tip.hidden=true
 let pending=[]
 let frame=-1,leds=-1,recipient=false,lastTip=''
 function guide(message=''){
@@ -103,7 +111,10 @@ function draw(){
     const data=new Uint8ClampedArray(os.HEAPU8.buffer,os._emu_framebuffer(),320*240*4)
     ctx.putImageData(new ImageData(data,320,240),0,0)
     // Do not expose a deposit QR or live explorer link for the throwaway demo.
-    if(os.ccall('emu_current_app','string',[],[])==='lua'){
+    const active=inLean()
+    const label=active?'Home':'Open Lean'
+    if(ready&&shortcut.textContent!==label)shortcut.textContent=label
+    if(active){
       guideLean(data)
       let white=0,edges=0,prev=false
       for(let y=60;y<172;y+=4)for(let x=96;x<224;x++){
@@ -174,8 +185,13 @@ async function start(){
   if(binary.slice(12851,12856).join()!=='65,49,75,13,1')throw Error('Unexpected tick loop')
   binary.set([0x1a,0x41,1],12851)
   os.FS.writeFile(dir+'/app.wasm',binary)
-  $('#openLean').disabled=false
+  // Launch once after mounting the app. BOOT and Cancel stay under OS control.
+  run()
+  for(let i=0;i<80&&!inLean();i++)await new Promise(r=>setTimeout(r,25))
+  shortcut.textContent=inLean()?'Home':'Open Lean'
+  shortcut.disabled=false
   ready=true
+  tip.hidden=false
   loading.hidden=true
 }
 start().catch(e=>{loading.hidden=false;loading.textContent='Could not start Solana OS. Reload to retry.';console.error(e)})

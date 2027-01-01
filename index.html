@@ -4,11 +4,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lean Badge · Solana Breakpoint 2026</title>
 <meta name="description" content="Run the same Lean 4 wallet as the Solana Breakpoint badge in your browser. Sign a demo payment or step through Lean-SVM programs.">
-<link rel="stylesheet" href="style.css"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs"></script></head>
+<link rel="stylesheet" href="style.css"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?launch=1"></script></head>
 <body>
 <header>
 <h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
-<nav><button id="openLean" disabled>Open Lean</button><button data-open="guide">Controls</button><button data-open="proof">Proof</button><button data-open="install">Install</button>
+<nav><button id="openLean" disabled>Home</button><button data-open="guide">Controls</button><button data-open="proof">Proof</button><button data-open="install">Install</button>
 <a class="git" href="https://github.com/mobydih/lean-badge">GitHub ↗</a></nav>
 </header>
 <main>
@@ -26,7 +26,7 @@
 <use href="#letterA" x="70"/></g></svg>
 <div class="holes"></div><div class="glass"></div><div id="lcd">
 <canvas width="320" height="240" aria-label="Solana OS screen"></canvas>
-<div id="loading" role="status">Starting Solana OS…</div>
+<div id="loading" role="status">Opening Lean…</div>
 </div>
 
 </div>
@@ -38,7 +38,7 @@
 <h2 id="guideTitle">Playing with the badge</h2>
 <p>This is Solana OS 2.5.1 with Lean already installed. The demo wallet signs locally. Its balance and network are simulated. Never fund it.</p>
 <h3>Move around</h3>
-<p>Use the badge buttons or arrow keys. Enter selects, Esc goes back, and H presses BOOT on the back of the real badge. Find Lean under Apps on the second page.</p>
+<p>Lean opens automatically. Use the badge buttons or arrow keys. Enter selects and Esc goes back. Choose Home or press H to explore Solana OS. Choose Open Lean to return.</p>
 <button class="action" id="bootKey">BOOT · Home</button>
 <h3>Send a payment</h3>
 <p>Choose Send. The demo fills in <b>dave</b> for dave.sns. Select the check mark to continue, or use Cancel to delete letters. Up and Down change the amount. Right lets you type one. Select twice to review and sign. Open Sent to watch Lean check the signature again.</p>
