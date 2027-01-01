@@ -38,7 +38,7 @@ extern uint32_t lean_badge_trace_at(obj state);
 
 #define LINES 9
 #define BLUE 0x386EE0u // Lean's own, from the logo on lean-lang.org
-enum { PLAIN, OPENING, HOME, TRACE, QR, LIST, CODE };
+enum { PLAIN, OPENING, HOME, TRACE, QR, LIST, CODE, RECOVER };
 static obj state;
 static ui_obj title_label, line_label[LINES], canvas;
 static char shown_qr[128], kind[16];
@@ -82,15 +82,16 @@ static void build(uint32_t layout, const char *q)
             badge_obj_free(&line_label[i]);
         }
     }
-    static const short title_y[] = {20, 150, 18, 26, 4, 10, 6}, text_y[] = {72, 158, 68, 6, 164, 44, 34};
+    static const short title_y[] = {20, 150, 18, 26, 4, 10, 6, 6}, text_y[] = {72, 158, 68, 6, 164, 44, 34, 34};
     ui_label_opts big = {.size = layout >= TRACE ? 20 : 32, .color = BLUE, .w = UI_W, .align = UI_CENTER};
     ui_label_opts text = {.size = 14, .color = COL_TEXT, .w = UI_W, .align = UI_CENTER};
     title_label = ui_label(0, title_y[layout], "", &big);
-    nlines = layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 5 : layout == LIST || layout == CODE ? 8 : 6;
+    nlines = layout == RECOVER ? 3 : layout == TRACE ? 1 + 8 : layout == QR || layout == OPENING ? 2 : layout == HOME ? 5 : layout == LIST || layout == CODE ? 8 : 6;
     for (int i = 0; i < nlines; i++) {
         ui_label_opts mono = {.size = 12, .color = COL_DIM, .mono = 1};
         ui_label_opts item = {.size = 20, .color = COL_DIM, .w = UI_W, .align = UI_CENTER};
-        line_label[i] = layout == TRACE && i ? ui_label(16, 58 + 17 * (i - 1), "", &mono)
+        line_label[i] = layout == RECOVER ? ui_label(0, i == 0 ? 34 : i == 1 ? 151 : 180, "", i == 1 ? &big : &text)
+             : layout == TRACE && i ? ui_label(16, 58 + 17 * (i - 1), "", &mono)
              : layout == CODE && i == 7  ? ui_label(0, 176, "", &big)
              : layout == CODE && i       ? ui_label(16, 62 + 17 * (i - 1), "", &mono)
              : layout == HOME && i < 4   ? ui_label(0, text_y[layout] + 28 * i, "", &item)
@@ -104,6 +105,9 @@ static void build(uint32_t layout, const char *q)
         for (int i = 0; i < 64; i++) {
             ui_canvas_rect(canvas, i / 8 * 11, i % 8 * 11, 9, 9, 0xC9D6F5);
         }
+    } else if (layout == RECOVER) {
+        canvas = ui_canvas(34, 60, 252, 84, 1, 0);
+        canvas_done = 0;
     } else if (layout == QR) {
         ui_obj code = ui_qr((UI_W - 130) / 2, 30, 130, q);
         badge_obj_free(&code);
@@ -139,6 +143,13 @@ static void draw(void)
     set_lines(0, layout == TRACE || layout == CODE ? 1 : nlines, lean_string_cstr(body));
     if (layout == OPENING) {
         draw_logo(steps * 72 / 64, 24);
+    } else if (layout == RECOVER && steps != canvas_done) {
+        unsigned kept = 32 - steps / 256, rebuilt = steps % 256;
+        for (unsigned i = 0; i < 32; ++i) {
+            uint32_t color = i < kept ? BLUE : i < kept + rebuilt ? 0x11AF80 : 0xDAE0EC;
+            ui_canvas_rect(canvas, i % 8 * 32, i / 8 * 22, 28, 17, color);
+        }
+        canvas_done = steps;
     } else if (layout == TRACE || layout == CODE) {
         obj trace = ASK(lean_badge_trace);
         uint32_t at = ASK(lean_badge_trace_at);

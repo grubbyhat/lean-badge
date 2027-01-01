@@ -1,5 +1,6 @@
 import Replay
 import Svm
+import Recover
 /-
 The app, in Lean. This file decides everything the badge shows, what each
 button does and what is asked of Solana. `lean -c` turns it into C, which is
@@ -61,6 +62,7 @@ inductive Screen where
   | replay (e : Entry) (at_ : Nat) (job : Replay.Job)
   | programs (at_ : Nat)
   | program (vault : Bool) (m : Svm.Machine) (playing : Bool)
+  | recovery (r : Recover.Job)
   | vaultTestRun (v : VaultTest) (playing : Bool)
   | typing
   | finding (name : ByteArray) (got : Array ByteArray) (texts : Array String) (now : Pda)
@@ -211,10 +213,13 @@ def press (s : State) (k : UInt32) : State :=
   | .programs i =>
     if k == 5 then homeAt s 2
     else if k == 0 then { s with screen := .programs (i - 1) }
-    else if k == 1 then { s with screen := .programs (if i < 2 then i + 1 else i) }
+    else if k == 1 then { s with screen := .programs (if i < 3 then i + 1 else i) }
+    else if k == 4 && i == 3 then s.go (.recovery {missing := 5})
     else if k == 4 && i == 2 then s.go (.vaultTestRun (vaultTest false) true)
     else if k == 4 then s.go (.program (i == 1) (if i == 1 then vaultRun s 5000000000 0 else Svm.counter 41) true)
     else s
+  | .recovery r =>
+    if k == 5 then s.go (.programs 3) else {s with screen := .recovery (r.key k)}
   | .vaultTestRun v playing =>
     if k == 5 then s.go (.programs 2)
     else if k == 3 then s.go (.vaultTestRun (vaultTest (!v.changed)) true)
@@ -323,6 +328,7 @@ def advance (s : State) : State :=
     | .done _ sig => { s with screen := .signed p ((Hex.decode "01") ++ sig ++ msg) sig }
     | job => { s with screen := .signing p msg job }
   | .replay e i job => { s with screen := .replay e i job.step }
+  | .recovery r => {s with screen := .recovery r.step}
   | .vaultTestRun v true => { s with screen := .vaultTestRun v.step true }
   | .program v m playing => { s with screen := .program v m.step playing }
   | .signed p tx sig =>
@@ -351,6 +357,7 @@ def busy (s : State) : Bool :=
   match s.screen with
   | .opening _ | .finding .. | .checking .. | .signing .. | .signed .. => true
   | .replay _ _ job => job.working
+  | .recovery r => r.working
   | .vaultTestRun v playing => playing && v.result.isEmpty
   | .program _ m playing => playing && m.running
   | _ => false
@@ -420,6 +427,7 @@ def layout (s : State) : UInt32 :=
   | .opening _ => 1
   | .home _ => 2
   | .history _ | .programs _ => 5
+  | .recovery .. => 7
   | .program .. | .vaultTestRun .. => 6
   | .replay .. | .hashing _ | .signing .. | .signed .. | .sending .. | .waiting .. => 3
   | _ => 0
@@ -430,6 +438,7 @@ def lights (s : State) : UInt32 :=
   | .opening _ | .signing .. | .hashing _ | .finding .. | .asking .. | .checking .. | .signed .. | .sending .. | .waiting .. => 100
   | .vaultTestRun v playing =>
     if v.matched then 101 else if v.result.isEmpty && playing then 100 else 103
+  | .recovery r => if r.working then 100 else if r.failed then 102 else if r.done == r.missing then 101 else 103
   | .sent .. => 101
   | .program _ m playing => if m.stopped == some 0 then 101 else if m.running && playing then 100 else 103
   | .failed _ => 102
@@ -445,6 +454,7 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .history _ => "Sent"
   | .programs _ => "Programs"
+  | .recovery _ => "Solana shred recovery"
   | .vaultTestRun .. => "Vault address"
   | .program v m _ =>
     let name := if v then "Vault" else "Counter"
@@ -474,7 +484,15 @@ def body (s : State) : String :=
       for e in s.sent do
         t := t ++ e.amount ++ "\n"
       return t
-  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\n\nCounter and Vault run sBPF.\nThe PDA test checks a lean-svm\nexample. No real SOL."
+  | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\nRecover mainnet shreds\n\nRuns offline in Lean. No real SOL."
+  | .recovery r =>
+    let line := "Mainnet   /   Slot 474338900   /   Set 416\n"
+    let count := decimal r.missing
+    if r.failed then line ++ "Byte mismatch\nRecovery stopped"
+    else if r.missing > 25 then line ++ "6 data + 25 recovery = 31\nNeed 32 pieces. Press LEFT."
+    else if r.working then line ++ "Lean is rebuilding " ++ decimal (r.done + 1) ++ " of " ++ count ++ "\n" ++ decimal r.used ++ " / 32 inputs combined"
+    else if r.done == r.missing then line ++ count ++ " shreds restored\n" ++ decimal (r.done * 987) ++ " bytes match the recording"
+    else line ++ count ++ " of 32 missing\n" ++ decimal (32 - r.missing) ++ " data + " ++ count ++ " recovery pieces"
   | .vaultTestRun v _ => if v.changed then "Seed: Vault   /   changed one letter" else "Seed: vault   /   lean-svm reference"
   | .program v m _ =>
     match m.stopped with
@@ -497,6 +515,11 @@ def hint (s : State) : String :=
   | .home _ => "SELECT open   RIGHT refresh   CANCEL exit"
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
   | .programs _ => "SELECT run it   CANCEL back"
+  | .recovery r =>
+    if r.working then "CANCEL stop"
+    else if r.missing > 25 then "LEFT remove one less   CANCEL back"
+    else if r.done > 0 then "LEFT/RIGHT change   SELECT replay"
+    else "LEFT/RIGHT adjust   UP 25   SELECT run"
   | .vaultTestRun v playing =>
     if !v.result.isEmpty then "SELECT retry   RIGHT v/V   CANCEL back"
     else if playing then "SELECT pause   CANCEL back" else "SELECT resume   CANCEL back"
@@ -537,7 +560,10 @@ def qr (s : State) : String :=
 @[export lean_badge_hint] def hintC (s : State) : String := hint s
 @[export lean_badge_layout] def layoutC (s : State) : UInt32 := layout s
 @[export lean_badge_lights] def lightsC (s : State) : UInt32 := lights s
-@[export lean_badge_steps] def stepsC (s : State) : UInt32 := (chainDone s).toUInt32
+@[export lean_badge_steps] def stepsC (s : State) : UInt32 :=
+  match s.screen with
+  | .recovery r => (r.missing * 256 + r.done).toUInt32
+  | _ => (chainDone s).toUInt32
 @[export lean_badge_trace] def traceC (s : State) : String := trace s
 @[export lean_badge_trace_at] def traceAtC (s : State) : UInt32 := traceAt s
 @[export lean_badge_qr] def qrC (s : State) : String := qr s

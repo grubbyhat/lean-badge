@@ -14,6 +14,18 @@ for (const f of files) {
     const m = l.match(/^(?:extern )?(?:LO|lean_object\*|u?int\d+_t|size_t|double) ([A-Za-z_][A-Za-z0-9_]*)\([^(){}]*\);$/);
     return !(m && seen.get(m[1]) === 1);
   }).join('\n');
+  // Generated local variables have long, descriptive names. Give each
+  // distinct name a unique short spelling, leaving string literals intact.
+  const locals = new Map();
+  if (/\bY[0-9a-z]+\b/.test(s)) throw Error('local spelling collision');
+  s = s.split('\n').map(l => l.startsWith('#') ? l :
+    l.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z_][A-Za-z0-9_]*| +/g,
+      (t, i) => {
+        if (t[0] === ' ') return i && /[,;{}()=]/.test(l[i-1]) || l[i+t.length] === '=' || i+t.length === l.length ? '' : t;
+        if (!/^v_\w*_\d+_$/.test(t)) return t;
+        if (!locals.has(t)) locals.set(t, 'Y'+locals.size.toString(36));
+        return locals.get(t);
+      })).join('\n');
   texts.set(f, s);
 }
 const header = fs.readFileSync(h, 'utf8');

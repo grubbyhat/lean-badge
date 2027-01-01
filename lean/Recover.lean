@@ -1,0 +1,89 @@
+/- Offline recovery of the 987 erasure-protected bytes of each data shred in
+   Solana mainnet slot 474338900, set 416. See capture.mjs for the pinned input.
+   The systematic Vandermonde code used by Solana evaluates a degree <32
+   polynomial at 0..63 per byte column. Interpolate directly at each missing
+   point instead of allocating two matrices. Each tick has a fixed work bound. -/
+namespace Recover
+
+@[extern "capture_piece"] opaque capture (i : UInt32) : ByteArray
+
+-- GF(256), generator 2, polynomial x^8 + x^4 + x^3 + x^2 + 1.
+def powers : ByteArray := Id.run do
+  let mut v := 1
+  let mut t := ByteArray.emptyWithCapacity 510
+  for _ in [0:510] do
+    t := t.push v.toUInt8
+    v := v * 2
+    if v >= 256 then v := v ^^^ 285
+  return t
+
+def logs : ByteArray := Id.run do
+  let mut t := ByteArray.emptyWithCapacity 256
+  for _ in [0:256] do t := t.push 0
+  for i in [0:255] do t := t.set! powers[i]!.toNat i.toUInt8
+  return t
+
+-- The first 32-n rows are surviving data. The next n are recorded parity
+-- rows, whose original indices need not be consecutive.
+@[inline] def source (n j : Nat) : Nat := if j < 32 - n then j else j + n
+
+-- log of each Lagrange coefficient, product over j != i of (x-xj)/(xi-xj).
+-- All differences are nonzero: x is missing and all 32 points are distinct.
+def coefficients (n x : Nat) : ByteArray := Id.run do
+  let ids := capture 57
+  let mut row := ByteArray.emptyWithCapacity 32
+  for i in [0:32] do
+    let a := ids[source n i]!
+    let mut k := 0
+    for j in [0:32] do
+      if i != j then
+        let b := ids[source n j]!
+        k := k + logs[(x.toUInt8 ^^^ b).toNat]!.toNat + 255 - logs[(a ^^^ b).toNat]!.toNat
+    row := row.push (k % 255).toUInt8
+  return row
+
+def addPiece (out input : ByteArray) (k : Nat) : ByteArray := Id.run do
+  let mut b := out
+  for i in [0:987] do
+    let a := input[i]!
+    if a != 0 then
+      b := b.set! i (b[i]! ^^^ powers[k + logs[a.toNat]!.toNat]!)
+  return b
+
+structure Job where
+  missing : Nat
+  working : Bool := false
+  failed : Bool := false
+  rebuilt : Array ByteArray := Array.emptyWithCapacity 25
+  weights : ByteArray := ByteArray.emptyWithCapacity 0
+  partialRow : ByteArray := ByteArray.emptyWithCapacity 0
+  used : Nat := 0
+
+def Job.done (r : Job) : Nat := r.rebuilt.size
+
+def Job.step (r : Job) : Job := Id.run do
+  if !r.working then return r
+  let x := 32 - r.missing + r.done
+  if r.weights.size == 0 then
+    let mut z := ByteArray.emptyWithCapacity 987
+    for _ in [0:987] do z := z.push 0
+    return {r with weights := coefficients r.missing x, partialRow := z}
+  let stop := min 32 (r.used + 3)
+  let mut b := r.partialRow
+  for i in [r.used:stop] do
+    b := addPiece b (capture (source r.missing i).toUInt32) r.weights[i]!.toNat
+  if stop < 32 then return {r with partialRow := b, used := stop}
+  -- The withheld original is only consulted after all 32 inputs were combined.
+  if b != capture x.toUInt32 then return {r with working := false, failed := true}
+  return { missing := r.missing, working := r.done + 1 < r.missing, rebuilt := r.rebuilt.push b }
+
+def Job.key (r : Job) (k : UInt32) : Job :=
+  if r.working then r
+  else if k == 4 then {missing := r.missing, working := r.missing <= 25}
+  else if k == 3 then {missing := min 26 (r.missing + 1)}
+  else if k == 2 then {missing := max 1 (r.missing - 1)}
+  else if k == 0 then {missing := 25}
+  else if k == 1 then {missing := 5}
+  else r
+
+end Recover

@@ -126,6 +126,21 @@ export function script(c: any) {
   if (log.join('').includes('32 / 32 bytes match')) bad('accepted a different seed');
   key('right'); want('32 / 32 bytes match'); key('back');
   if (asked.length) bad('offline test made an RPC request');
+  done();
+  begin('recover the mainnet capture in Lean');
+  key('down'); key('select'); want('5 of 32 missing', 'Slot 474338900');
+  key('select'); want('5 shreds restored','4935 bytes match');
+  key('up'); key('right'); key('select'); want('Need 32 pieces');
+  key('left'); log = []; key('select', 320); want('25 shreds restored','24675 bytes match');
+  key('select', 9); key('back'); key('select'); want('5 of 32 missing');
+  for (let i=1;i<=25;i++) {
+    if(i===1) for(let j=0;j<4;j++) key('left',1);
+    else key('right',1);
+    log = []; key('select', 12*i+2); want(i+' shreds restored', (987*i)+' bytes match');
+    if(log.join('').includes('mismatch')) bad('data mismatch');
+  }
+  key('back');
+  if (asked.length || sent.length) bad('recovery contacted the network');
   key('back'); key('up'); key('up'); none(); done();
 
   if (places('bonfida')[0] !== 'Crf8hzfthWGbGbLTVCiqRqV5MVnbpHB1L9KQMd6gsinb') { step = 'this test'; bad('derives names wrongly'); }
