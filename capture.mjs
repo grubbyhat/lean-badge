@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 const raw=readFileSync(process.argv[2])
 assert.equal(createHash('sha256').update(raw).digest('hex'),'88def3f0789fa08788b8f3bf73205e8f0972396ce0b64cbb9375b87860d6a824')
-const pieces=[], ids=[]
+const pieces=[], ids=[], frames=[]
 for(let i=0;i<64;i++){
   const data=i<32, start=data?i*1203:38496+(i-32)*1228
   const p=raw.subarray(start,start+(data?1203:1228))
@@ -20,8 +20,10 @@ for(let i=0;i<64;i++){
   assert.equal(part.length,987)
   pieces.push(part.toString('base64'))
   ids.push(i)
+  if(frames.length<36) frames.push(p)
 }
 assert.equal(ids.length,57)
+if(process.argv[4])writeFileSync(process.argv[4],Buffer.concat(frames))
 // Logical row 57 holds the actual interpolation points (some coding shreds never arrived).
 pieces.push(Buffer.concat([Buffer.from(ids),Buffer.alloc(987-57)]).toString('base64'))
 writeFileSync(process.argv[3], '#include <lean/lean.h>\nstatic const char rows[][1317]={\n'+pieces.map(s=>JSON.stringify(s)).join(',\n')+'\n};\n'+String.raw`

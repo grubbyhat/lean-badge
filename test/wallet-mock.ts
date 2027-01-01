@@ -55,14 +55,20 @@ for (let i=0;i<64;i++) {
 let streamMode='none';
 export function install(c: any) {
   c.api['fs.read'] = c.fn((a: any) => {
+    if(streamMode==='replay'){
+      if(c.str(a[0])==='relay.txt')return [c.s('replay')];
+      if(c.str(a[0])==='mainnet.bin')return [c.s(Buffer.concat(packets).subarray(c.v2js(a[1]),c.v2js(a[1])+c.v2js(a[2])))];
+    }
     if (c.str(a[0]) !== 'relay.txt') c.problems.push('Unexpected file read');
     return [c.s('example.invalid')];
   });
+  c.api['fs.size'] = c.fn((a:any)=>[c.i(c.str(a[0])==='mainnet.bin'?43408:-1)]);
   c.api['ws.open'] = c.fn((a:any) => {
     if (c.str(a[0])!=='wss://example.invalid/sample') c.problems.push('Unexpected endpoint');
     const cb=a[a.length-1];
     const emit=(...args: any[])=>c.later(cb,args,'relay');
     emit('open');
+    if(streamMode==='busy') emit('message','BUSY');
     if(streamMode==='wait') emit('message','WAIT');
     if(streamMode==='bad') emit('message',packets[1]);
     if(streamMode==='test'||streamMode==='corrupt'){
@@ -163,12 +169,15 @@ export function script(c: any) {
   want('Solana Shred Recovery');
   if (/USB sample|Live Solana|Recover mainnet shreds/.test(log.join(' '))) bad('extra recovery menu entry');
   streamMode='wait'; key('select'); want('Waiting for the raw feed');
+  streamMode='busy'; key('select'); want('Relay busy');
   streamMode='bad'; key('select'); want('Invalid shred group');
   streamMode='corrupt'; key('select'); want('Byte mismatch');
   streamMode='test'; log=[]; key('select'); want('Slot 474338900','3948 bytes match the feed');
   want('4 withheld shreds rebuilt');
   log=[]; streamMode='wait'; key('select'); want('Waiting for the raw feed');
   key('back'); streamMode='test'; log=[]; key('select'); want('3948 bytes match the feed');
+  key('back'); streamMode='replay'; log=[]; key('select'); want('Replay   /   Slot 474338900','3948 bytes match the recording');
+  if(log.join('').includes('match the feed')) bad('recording labelled live');
   if(asked.length || sent.length) bad('relay touched wallet RPC');
   key('back'); key('back'); key('up'); key('up'); none(); done();
 

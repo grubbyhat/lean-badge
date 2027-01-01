@@ -54,6 +54,7 @@ structure Job where
   width : Nat := 987
   slot : Nat := 0
   group : Nat := 0
+  recorded : Bool := false
   working : Bool := false
   failed : Bool := false
   rebuilt : Array ByteArray := Array.emptyWithCapacity 25

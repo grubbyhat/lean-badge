@@ -1,10 +1,10 @@
 // An opt-in WebSocket. The only outgoing data is the stock Solana OS handshake.
 // Never pass a socket message to a wallet callback. Bound the group before creating
 // Lean objects. Four withheld rows (28..31) are used solely for byte comparisons.
-extern obj lean_badge_sample(obj state, obj rows, obj points, uint32_t slot, uint32_t group, uint32_t width);
+extern obj lean_badge_sample(obj state, obj rows, obj points, uint32_t slot, uint32_t group, uint32_t width, uint32_t recorded);
 static struct {
     ws_socket socket;
-    uint32_t seq, start, slot, group, width, count;
+    uint32_t seq, start, slot, group, width, count, replay;
     uint8_t identity[64], version[2], points[36];
     obj rows;
 } stream;
@@ -13,7 +13,7 @@ static uint32_t u32le(const uint8_t *p) {
     return p[0] | p[1]<<8 | p[2]<<16 | (uint32_t)p[3]<<24;
 }
 static void live_stop(int close_socket) {
-    stream.seq = 0;
+    stream.seq = stream.replay = 0;
     if (stream.rows) lean_dec(stream.rows);
     stream.rows = NULL;
     if (stream.socket.ref) {
@@ -69,6 +69,8 @@ static void live_event(void *user, const ws_event *ev) {
     } else if (ev->type == WS_EV_MESSAGE) {
         if (ev->len == 4 && !memcmp(ev->data,"WAIT",4)) {
             live_error("Waiting for the raw feed\nNo fresh group received",1);
+        } else if (ev->len == 4 && !memcmp(ev->data,"BUSY",4)) {
+            live_error("Relay busy\nTry again in a few seconds",1);
         } else if (!live_accept((const uint8_t *)ev->data,ev->len)) {
             live_error("Invalid shred group",1);
         } else if (stream.count == 36) {
@@ -76,7 +78,7 @@ static void live_event(void *user, const ws_event *ev) {
             stream.rows = NULL;
             live_stop(1);
             state = lean_badge_sample(state,rows,bytes(stream.points,36),
-                                      stream.slot,stream.group,stream.width);
+                                      stream.slot,stream.group,stream.width,0);
         } else return;
     } else return;
     next();
@@ -86,6 +88,18 @@ static void live_start(uint32_t seq) {
     char host[100], url[128];
     stream.seq = seq;
     int n = fs_read("relay.txt",host,sizeof host);
+    // Only the browser mounts this exact marker and the public test fixture.
+    // A configured live relay never substitutes a recording on failure.
+    if (n == 6 && !memcmp(host,"replay",6)) {
+        if (fs_size("mainnet.bin") != 32*1203+4*1228) {
+            live_error("Recording missing",0);
+            return;
+        }
+        stream.count = 0;
+        stream.replay = 1;
+        stream.rows = lean_alloc_array(0,36);
+        return;
+    }
     if (n <= 0 || n >= (int)sizeof host || strspn(host,"abcdefghijklmnopqrstuvwxyz0123456789-.") != (size_t)n) {
         live_error("No relay configured",0);
         return;
@@ -96,4 +110,25 @@ static void live_start(uint32_t seq) {
     stream.rows = lean_alloc_array(0,36);
     stream.socket = ws_open(url,NULL,0,live_event,(void *)(uintptr_t)seq);
     if (!stream.socket.ref) live_error("Could not open relay",0);
+}
+
+static void replay_tick(void) {
+    static uint8_t packet[1229];
+    for (unsigned j=0; j<4; j++) {
+        unsigned i=stream.count;
+        int n=i<32 ? 1203 : 1228;
+        int offset=i<32 ? i*1203 : 32*1203+(i-32)*1228;
+        if (fs_read_at("mainnet.bin",offset,n,packet,sizeof packet)!=n || !live_accept(packet,n)) {
+            live_error("Invalid recording",0);
+            next();
+            return;
+        }
+    }
+    if (stream.count==36) {
+        obj rows=stream.rows;
+        stream.rows=NULL;
+        live_stop(0);
+        state=lean_badge_sample(state,rows,bytes(stream.points,36),stream.slot,stream.group,stream.width,1);
+        next();
+    }
 }

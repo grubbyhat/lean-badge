@@ -460,7 +460,7 @@ def title (s : State) : String :=
   | .receive => "Top up this badge"
   | .history _ => "Sent"
   | .programs _ => "Programs"
-  | .link _ => "Live shreds"
+  | .link _ => "Solana shreds"
   | .recovery _ => "Solana Shred Recovery"
   | .vaultTestRun .. => "Vault address"
   | .program v m _ =>
@@ -492,13 +492,13 @@ def body (s : State) : String :=
         t := t ++ e.amount ++ "\n"
       return t
   | .programs _ => "Counter: add one\nVault: pay Dave 2 SOL\nVault address: PDA test\nSolana Shred Recovery"
-  | .link why => if !why.isEmpty then why else "Requesting live mainnet shreds\nHolding back 4 for comparison"
+  | .link why => if !why.isEmpty then why else "Loading mainnet shreds\nHolding back 4 for comparison"
   | .recovery r =>
-    let line := "Mainnet   /   Slot " ++ decimal r.slot ++ "   /   Set " ++ decimal r.group ++ "\n"
+    let line := (if r.recorded then "Replay   /   Slot " else "Mainnet   /   Slot ") ++ decimal r.slot ++ "   /   Set " ++ decimal r.group ++ "\n"
     let count := decimal r.missing
     if r.failed then line ++ "Byte mismatch\nRecovery stopped"
     else if r.working then line ++ "Lean is rebuilding " ++ decimal (r.done + 1) ++ " of " ++ count ++ "\n" ++ decimal r.used ++ " / 32 inputs combined"
-    else line ++ count ++ " withheld shreds rebuilt\n" ++ decimal (r.done * r.width) ++ " bytes match the feed"
+    else line ++ count ++ " withheld shreds rebuilt\n" ++ decimal (r.done * r.width) ++ (if r.recorded then " bytes match the recording" else " bytes match the feed")
   | .vaultTestRun v _ => if v.changed then "Seed: Vault   /   changed one letter" else "Seed: vault   /   lean-svm reference"
   | .program v m _ =>
     match m.stopped with
@@ -522,7 +522,7 @@ def hint (s : State) : String :=
   | .history _ => if s.sent.isEmpty then "CANCEL back" else "SELECT check it   CANCEL back"
   | .programs _ => "SELECT run it   CANCEL back"
   | .link why => if why.isEmpty then "CANCEL stop" else "SELECT retry   CANCEL back"
-  | .recovery r => if r.working then "CANCEL stop" else "SELECT fresh set   CANCEL back"
+  | .recovery r => if r.working then "CANCEL stop" else if r.recorded then "SELECT replay   CANCEL back" else "SELECT fresh set   CANCEL back"
   | .vaultTestRun v playing =>
     if !v.result.isEmpty then "SELECT retry   RIGHT v/V   CANCEL back"
     else if playing then "SELECT pause   CANCEL back" else "SELECT resume   CANCEL back"
@@ -552,12 +552,12 @@ def qr (s : State) : String :=
 -- The host bounds each packet and validates the slot, set, indices and shape
 -- before handing the 32 data and four distinct parity rows to this screen.
 @[export lean_badge_sample] def sampleC (s : State) (rows : Array ByteArray) (points : ByteArray)
-    (slot group width : UInt32) : State :=
+    (slot group width recorded : UInt32) : State :=
   match s.screen with
   | .link _ =>
     if rows.size != 36 || points.size != 36 || (width != 987 && width != 923) || slot == 0 ||
        slot >= 2147483648 || group >= 32768 then s.go (.link "Invalid group")
-    else s.go (.recovery {missing := 4, working := true, rows, points, width := width.toNat, slot := slot.toNat, group := group.toNat})
+    else s.go (.recovery {missing := 4, working := true, rows, points, recorded := recorded != 0, width := width.toNat, slot := slot.toNat, group := group.toNat})
   | _ => s
 
 @[export lean_badge_work] def workC (s : State) : State := step s .work

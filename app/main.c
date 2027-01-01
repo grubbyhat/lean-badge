@@ -417,6 +417,10 @@ void on_tick(int32_t ms)
         return;
     }
     lights();
+    if (stream.seq && stream.replay) {
+        replay_tick();
+        return;
+    }
     if (stream.seq && (uint32_t)(sys_millis()-stream.start) > 25000) {
         live_error("Relay timeout",1);
         next();
