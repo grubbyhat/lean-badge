@@ -2,16 +2,21 @@ name: programs
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/programs.yml]
+    paths: [.github/workflows/programs.yml, program/**]
 permissions:
   contents: read
 jobs:
-  programs: # Toly's own examples, built with their compiler (Apache-2.0), without checking its proofs again
+  programs: # the payment program, built with lean-svm (Apache-2.0) without checking its proofs again
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          persist-credentials: false
       - name: Build
         run: |
+          (mkdir t && cd t && npm init -y >/dev/null && npm i --ignore-scripts litesvm@0.3.3 @solana/web3.js@1.98.4 tsx@4 2>&1 | tail -3) & npm=$!
           curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
           echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst" | sha256sum -c
           mkdir lean out && tar --zstd -xf lean.tar.zst -C lean --strip-components=1
@@ -19,31 +24,28 @@ jobs:
           git init -q svm && cd svm
           git fetch -q --depth 1 https://github.com/aeyakovenko/lean-svm ce47b2df0689be40bb9950b47df33e02362fba4d
           git checkout -q FETCH_HEAD && rm -f lean-toolchain
-          for p in Counter Vault; do # the program itself, up to its proofs
-            { printf 'import LeanSVM.Runtime\nimport LeanSVM.Rodata\nimport LeanSVM.Input\nimport LeanSVM.Math\n'
-              sed '/^\/-! ### Theorems/,$d' Examples/$p.lean | grep -v '^import '
-              echo "end Examples.$p"; } > Examples/Slim$p.lean
-          done
-          time lake build LeanSVM.Compiler.Driver Examples.SlimCounter Examples.SlimVault 2>&1 | grep -vE '^(ℹ|⚠|✔)' | tail -30
+          cp ../app/program/Pay.lean Examples/Pay.lean
+          lake build LeanSVM.Compiler.Driver Examples.Pay 2>&1 | grep -vE '^(ℹ|⚠|✔)|Hygiene' | tail -30
           cat > Make.lean <<'L'
           import LeanSVM.Compiler.Driver
           open Lean LeanSVM.Compiler
           def main : IO UInt32 := do
             initSearchPath (← findSysroot)
             searchPathRef.modify ((".lake/build/lib/lean" : System.FilePath) :: ·)
-            for (m, d, out) in [(`Examples.SlimCounter, `Examples.Counter.entrypoint, "counter"), (`Examples.SlimVault, `Examples.Vault.entrypoint, "vault")] do
-              let env ← importModules #[{ module := m }] {}
-              match compileEntrypoint env d { dumpAsm := true } with
-              | .error e => IO.eprintln s!"{d}: {e}"; return 1
-              | .ok r =>
-                IO.FS.writeBinFile s!"../out/{out}.so" r.elfBytes
-                IO.FS.writeFile s!"../out/{out}.asm" r.asmDump
-                IO.println s!"{out}: {r.elfSize} bytes, {r.insnCount} instructions, rodata {r.rodataBytes}"
-            return 0
+            let env ← importModules #[{ module := `Examples.Pay }] {}
+            match compileEntrypoint env `Pay.entrypoint { dumpAsm := true } with
+            | .error e => IO.eprintln s!"error: {e}"; return 1
+            | .ok r =>
+              IO.FS.writeBinFile "../out/pay.so" r.elfBytes
+              IO.FS.writeFile "../out/pay.asm" r.asmDump
+              IO.println s!"pay: {r.elfSize} bytes, {r.insnCount} instructions, rodata {r.rodataBytes}, stack {r.stackBytes}"
+              return 0
           L
-          time lake env lean --run Make.lean
+          lake env lean --run Make.lean
           sha256sum ../out/*
+          wait $npm; cd ../t && cp ../app/program/test.ts . && npx tsx test.ts ../out/pay.so
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: programs
           path: out
