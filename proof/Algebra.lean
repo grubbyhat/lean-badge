@@ -78,12 +78,12 @@ theorem sum_congr {f g : Nat → UInt8} {n : Nat} (h : ∀ i, i < n → f i = g 
     sum f n = sum g n := by
   induction n with
   | zero => rfl
-  | succ n ih => rw [sum, sum g, ih (fun i hi => h i (by omega)), h n (by omega)]
+  | succ n ih => simp only [sum, ih (fun i hi => h i (by omega)), h n (by omega)]
 
 theorem sum_add (f g : Nat → UInt8) (n : Nat) :
     sum (fun i => f i ^^^ g i) n = sum f n ^^^ sum g n := by
   induction n with
-  | zero => rfl
+  | zero => simp [sum]
   | succ n ih =>
     simp only [sum, ih, UInt8.xor_assoc]
     rw [← UInt8.xor_assoc (sum g n), UInt8.xor_comm (sum g n) (f n), UInt8.xor_assoc]
@@ -102,8 +102,8 @@ theorem pick (d : Nat → UInt8) (j n : Nat) :
     · simp [h, show (j < n + 1) = (j < n) by apply propext; omega]
 
 theorem survivor (d : Nat → UInt8) {i : Nat} (hi : i < 28) : sent d i = d (i+3) := by
-  simp only [sent, enc, if_pos hi, beq_iff_eq]
-  rw [pick, if_pos (by omega)]
+  simp only [sent, enc, ite_eq_left hi, beq_iff_eq]
+  rw [pick, ite_eq_left (by omega)]
 
 theorem distribute (r i : Nat) (hr : r < 4) (hi : i < 32)
     (f : Nat → UInt8) (n : Nat) :
@@ -114,7 +114,7 @@ theorem distribute (r i : Nat) (hr : r < 4) (hi : i < 32)
     have h := linear ⟨r,hr⟩ ⟨i,hi⟩ ⟨(sum f n).toNat, UInt8.toNat_lt _⟩
       ⟨(f n).toNat, UInt8.toNat_lt _⟩
     simp only [Nat.toUInt8, UInt8.ofNat_toNat] at h
-    rw [sum, sum (fun j => action r i (f j)), h, ih]
+    simp only [sum, h, ih]
 
 theorem exchange (f : Nat → Nat → UInt8) (m n : Nat) :
     sum (fun i => sum (f i) n) m = sum (fun j => sum (fun i => f i j) m) n := by
@@ -127,14 +127,14 @@ theorem decode (d : Nat → UInt8) (r : Nat) (hr : r < 4) :
     sum (fun i => scale ((weights r).get! i).toNat (sent d i)) 32 = d (target r) := by
   rw [← table_eq r hr]
   change sum (fun i => action r i (sent d i)) 32 = _
-  trans sum (fun i => sum (fun j => action r i (enc i j (d j))) 32) 32
+  apply Eq.trans (b := sum (fun i => sum (fun j => action r i (enc i j (d j))) 32) 32)
   · exact sum_congr fun i hi => distribute r i hr hi _ _
   rw [exchange (fun i j => action r i (enc i j (d j)))]
-  trans sum (fun j => if j = target r then d j else 0) 32
+  apply Eq.trans (b := sum (fun j => if j = target r then d j else 0) 32)
   · apply sum_congr
     intro j hj
     have h := column ⟨r,hr⟩ ⟨j,hj⟩ ⟨(d j).toNat, UInt8.toNat_lt _⟩
     simpa only [Nat.toUInt8, UInt8.ofNat_toNat] using h
-  rw [pick, if_pos (by unfold target; split <;> omega)]
+  rw [pick, ite_eq_left (by unfold target; split <;> omega)]
 #print axioms decode
 end Reconstruction
