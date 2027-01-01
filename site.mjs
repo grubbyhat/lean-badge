@@ -86,12 +86,46 @@ addEventListener('keyup',e=>release(e.code==='Home'?6:codes.indexOf(e.code)))
 addEventListener('blur',()=>{for(const k of pressed.keys())release(k)})
 for(const link of document.querySelectorAll('[data-open]')){
   const d=$('#'+link.dataset.open)
-  link.onclick=()=>{link.blur();d.showModal();d.scrollTop=0}
+  link.onclick=()=>{
+    link.blur()
+    if(d.id==='proofs')history.replaceState(null,'','#proofs')
+    d.showModal()
+    d.scrollTop=0
+  }
+  d.onclose=()=>{
+    if(location.hash==='#'+d.id || (d.id==='proofs' && location.hash==='#proof'))
+      history.replaceState(null,'',location.pathname+location.search)
+  }
   d.querySelector('.close').onclick=()=>d.close()
   d.onclick=e=>{if(e.target===d){const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()}}
 }
 
-if(location.hash==='#install')$('#install').showModal()
+function routeDialog(){
+  const wanted=({'#install':'install','#proof':'proofs','#proofs':'proofs'})[location.hash]
+  const open=$('dialog[open]')
+  if(open && open.id!==wanted)open.close()
+  if(wanted){
+    const d=document.getElementById(wanted)
+    if(!d.open)d.showModal()
+    d.scrollTop=0
+  }
+}
+addEventListener('hashchange',routeDialog)
+routeDialog()
+for(const btn of document.querySelectorAll('[data-copy]')){
+  const el=document.getElementById(btn.dataset.copy)
+  btn.onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(el.textContent)
+      btn.textContent='Copied'
+    }catch{
+      const sel=getSelection()
+      sel.selectAllChildren(el)
+      btn.textContent='Selected — copy manually'
+    }
+    setTimeout(()=>btn.textContent='Copy commands',3000)
+  }
+}
 const run=()=>os.ccall('emu_console',null,['string'],['lua run lean'])
 const shortcut=$('#openLean')
 const inLean=()=>os.ccall('emu_current_app','string',[],[])==='lua'
@@ -183,6 +217,9 @@ async function asset(path,hash){
   if(!r.ok)throw Error('Missing '+path)
   const data=new Uint8Array(await r.arrayBuffer())
   const sum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')
+  if(path==='app.wasm')$('#binaryStatus').textContent=sum===hash
+    ? 'The app file matches the SHA-256 recorded for build d2eb964.'
+    : 'The app file failed the SHA-256 check.'
   if(sum!==hash)throw Error('Unexpected build of '+path)
   return data
 }
@@ -218,5 +255,5 @@ async function start(){
   tip.hidden=false
   loading.hidden=true
 }
-start().catch(e=>{loading.hidden=false;loading.textContent='Could not start Solana OS. Reload to retry.';console.error(e)})
+start().catch(e=>{if($('#binaryStatus').textContent.startsWith('Checking'))$('#binaryStatus').textContent='Could not check the app file.';loading.hidden=false;loading.textContent='Could not start Solana OS. Reload to retry.';console.error(e)})
 

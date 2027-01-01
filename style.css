@@ -101,3 +101,29 @@ body:has(dialog[open]){overflow:hidden}
 }
 @media(max-width:485px){#mint{display:block;max-width:22ch}}
 @media(max-width:365px){nav{font-size:14px}}
+#proofs{--inset:clamp(22px,4vw,48px);padding:0 var(--inset) var(--inset);width:min(780px,94vw)}
+.proof-heading{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;background:white;padding:22px 0 16px;border-bottom:1px solid #dfe1e8;gap:8px}
+.proof-heading h2{margin:0;font-size:clamp(26px,4vw,36px)}
+.proof-heading .close{position:static;flex:none;margin-right:-10px}
+#proofs h3{margin-top:22px}
+.shred-set{margin:22px 0}
+.shred-set div{display:grid;grid-template-columns:repeat(32,1fr);gap:clamp(2px,.38vw,5px)}
+.shred-set i{height:32px;border-radius:3px;background:#c8cfdf}
+.shred-set i:nth-child(-n+3),.shred-set i:last-child{background:var(--blue)}
+.shred-set figcaption,.proof-links{display:flex;align-items:center;flex-wrap:wrap;gap:8px 22px}
+.shred-set figcaption{margin-top:8px;font-size:16px}
+.shred-set span:before{content:"";display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:8px;background:#c8cfdf}
+.shred-set span:last-child:before{background:var(--blue)}
+.proof-links a, #proofs summary{font-weight:600;text-underline-offset:4px}
+#proofs details{border-top:1px solid #dfe1e8}
+#proofs summary{padding:16px 0;cursor:pointer}
+#proofs summary:hover{color:var(--blue)}
+#proofs details p:first-of-type{margin-top:0}
+#proofs details[open] summary{color:var(--blue)}
+#proofs pre{margin:0 0 16px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:7px}
+.commands{padding:16px 18px;border-radius:8px;background:#1e2132;color:#f7f8ff}
+#proofs .commands pre{background:none;color:inherit;margin:0;padding:0;font-size:15px}
+.commands button{margin-top:12px;border:1px solid #a4b2da;border-radius:5px;padding:7px 13px;font-weight:500;font-size:16px}
+.commands button:hover{background:white;color:var(--ink)}
+#proofs a:hover{text-decoration-thickness:2px}
+@media(max-width:550px){#proofs h3{font-size:22px}.proof-heading{padding:10px 0}.proof-links{gap:8px 14px}.commands{padding:14px}.shred-set i{height:26px}}

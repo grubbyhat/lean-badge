@@ -4,7 +4,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lean Badge · Solana Breakpoint 2026</title>
 <meta name="description" content="Rebuild a Solana mainnet block in Lean 4. Replay a recorded block in the emulator or install Lean on your Breakpoint badge for live blocks.">
-<link rel="stylesheet" href="style.css?ca=2"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?v=0121"></script></head>
+<link rel="stylesheet" href="style.css?v=proof1"><script defer src="os/solana-os.js" integrity="sha256-S9GfxuVkF552MiXZJEZd4tj++SxcfOJCnpO3DpQ5tJ0="></script><script type="module" src="site.mjs?v=proof1"></script></head>
 <body>
 <header>
 <div class="brand"><h1><svg viewBox="0 0 32 36" aria-hidden="true"><rect x="2" y="1" width="28" height="34" rx="5" fill="currentColor"/><path fill="var(--paper)" d="M6 6h20v14H6zM8 26h3v-3h3v3h3v3h-3v3h-3v-3H8z"/><circle cx="23" cy="26" r="2.6" fill="var(--paper)"/><path fill="#3d5bff" d="M14 8h4l-3 6h6l-1.5 3H10z"/></svg>Lean Badge</h1>
@@ -16,7 +16,7 @@
 <div class="address"><span id="mint">zhnT89oL6me6b2KJFogjQ47V2s8aksoUq4LtKLnGNaq</span><span id="copyStatus" role="status"></span></div>
 </div>
 </div>
-<nav><button id="openLean" disabled>Home</button><button data-open="guide">Controls</button><button data-open="proof">Proof</button><button data-open="install">Install</button>
+<nav><button id="openLean" disabled>Home</button><button data-open="guide">Controls</button><button data-open="proofs">Proofs</button><button data-open="install">Install</button>
 <a class="git" href="https://github.com/grubbyhat/lean-badge">GitHub ↗</a></nav>
 </header>
 <main>
@@ -58,45 +58,56 @@
 <p>Choose <b>Vault address</b> to run the lean-svm address test. Right toggles between <b>vault</b> and <b>Vault</b>. Compare the two addresses.</p>
 <p>Reloading clears demo data. Cloud services and real payments are disconnected. <a href="https://github.com/solana-foundation/solana-os/tree/f18d4d7335ccc492a538d7632f102a8a9345869b/emulator">Solana OS source ↗</a> · <a href="os/LICENSE">License</a></p>
 </dialog>
-<dialog id="proof" aria-labelledby="proofTitle">
-<button class="close" aria-label="Close">×</button>
-<h2 id="proofTitle">What Lean proves</h2>
-<p>Lean Badge builds one kind of payment. It transfers SOL and adds the memo “Signed in Lean 4 on a Solana badge”.</p>
-<p>The theorem says that whenever <code>approve</code> returns a message, that message passed <code>saysWhatIsShown</code>. Read the check below to see exactly what that means.</p>
-<h3>What gets checked?</h3>
-<p>The check expects 219 bytes. It compares the header, sender and destination, both program IDs, the transfer instructions including the amount, and the memo. The 32 bytes for the recent blockhash are left unchecked.</p>
-<pre tabindex="0">def order (lamports : UInt64) : ByteArray := Fast.push64 (Hex.decode "02020200010c02000000") lamports
-
-def message (payer to hash : ByteArray) (lamports : UInt64) : ByteArray :=
-  head ++ payer ++ to ++ zero32 ++ memo ++ hash ++ order lamports ++ note
-
-def saysWhatIsShown (m payer : ByteArray) (p : Pay) : Bool :=
-  m.size == 219 &amp;&amp; Fast.slice m 0 4 == head &amp;&amp; Fast.slice m 4 36 == payer &amp;&amp; Fast.slice m 36 68 == p.to
-    &amp;&amp; Fast.slice m 68 100 == zero32 &amp;&amp; Fast.slice m 100 132 == memo
-    &amp;&amp; Fast.slice m 164 182 == order p.lamports &amp;&amp; Fast.slice m 182 219 == note
-
-def approve (payer hash : ByteArray) (p : Pay) : Option ByteArray :=
-  let m := message payer p.to hash p.lamports
-  if saysWhatIsShown m payer p then some m else none
-
-theorem signs_what_is_shown (payer hash m : ByteArray) (p : Pay)
-    (h : approve payer hash p = some m) : saysWhatIsShown m payer p = true := by
-  unfold approve at h
-  simp only at h
-  split at h
-  · next ok => cases h; exact ok
-  · cases h</pre>
-<h3>Where the proof ends</h3>
-<p>It relates the message to the app’s payment data. It doesn’t establish that the comparison follows every Solana rule, that an address was displayed correctly, or that the signer, name resolver or browser is secure.</p>
-<p><a href="https://github.com/grubbyhat/lean-badge/blob/767507b8cc2787c2a7a72e54879344c8924f9dd1/lean/Wallet.lean">Read Wallet.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53210281472">Build log ↗</a></p>
-<h3>Vault address</h3>
-<p>Under Programs, the badge derives a Solana program address using the same inputs as <a href="https://github.com/aeyakovenko/lean-svm/blob/b0afb6251806c138d244eee9cc485a2f3f67e682/Examples/PdaReturnData.lean#L135-L163">lean-svm’s published test</a>. It compares the result with the expected bump and all 32 address bytes. The badge runs the calculation. The original proof lives in lean-svm.</p>
-<h3>How the block is checked</h3>
-<p>The relay leaves out four data shreds from each set of 32. Lean uses the other 28 and four recovery shreds to rebuild them, checks the headers and assembles the entire block. The count shows recovered shreds out of all data shreds.</p>
-<p>The badge checks the restored rows and compares SHA-256 digests of the assembled data with the original. The browser uses a recording with 116 of 928 shreds withheld. These checks test the reconstruction. They don’t establish consensus or prove the algorithm correct for every input.</p>
-<p><a href="https://github.com/grubbyhat/lean-badge/blob/72315a16aa8c180682bcd1f9176c91a3cb4596ce/lean/Slot.lean">Read Slot.lean ↗</a> &nbsp; <a href="https://github.com/grubbyhat/lean-badge/blob/72315a16aa8c180682bcd1f9176c91a3cb4596ce/lean/Recover.lean">Read Recover.lean ↗</a></p>
-<h3>Check the build</h3>
-<p>The browser checks the SHA-256 of <a href="app.wasm" download>app.wasm</a> before opening Lean. The emulator runs the unmodified v0.12.1 binary.</p><code id="hash"></code>
+<dialog id="proofs" aria-labelledby="proofTitle">
+<div class="proof-heading"><h2 id="proofTitle">What Lean proves</h2><button class="close" aria-label="Close">×</button></div>
+<h3>Rebuilding a Solana block</h3>
+<p>We proved in Lean 4 that the badge’s code reconstructs <strong>the entire block payload, byte for byte</strong>, for every valid block in the layout below.</p>
+<figure class="shred-set" aria-label="One group of 32 data shreds. The badge rebuilds the first three and the last one.">
+<div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<figcaption><span>28 received</span><span>4 rebuilt</span></figcaption>
+</figure>
+<p>The badge processes 1 to 40 groups. In each group, we withhold the first three data shreds and the last one. Four recovery shreds let the badge fill those gaps.</p>
+<p>The proof assumes valid shreds, headers and block size. It doesn’t check who sent the block or whether Solana accepted it.</p>
+<p class="proof-links"><a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/proof/Block.lean#L186-L190">Read the proof ↗</a><a href="https://github.com/grubbyhat/lean-badge/actions/runs/53214921307/job/164792049708">Successful build ↗</a></p>
+<h3>Verify it yourself</h3>
+<p>Run these commands in Bash with Git and Lean 4.36.0 installed. They check the exact version used for this build. You don’t need a badge or a wallet.</p>
+<div class="commands"><pre id="verifyBlock" tabindex="0">git clone https://github.com/grubbyhat/lean-badge.git &amp;&amp;
+cd lean-badge &amp;&amp;
+git checkout --detach d2eb964b68d4f1fac8b39d92af90f7095c1d18c0 &amp;&amp;
+bash proof/check.sh</pre>
+<button type="button" data-copy="verifyBlock">Copy commands</button></div>
+<p>Look for <code>Reconstruction.whole_block</code> in the output. A successful check exits with code 0. Lean lists the assumptions it used, including <code>native_decide</code> checks that rely on the Lean compiler and runtime.</p>
+<details><summary>How the proof works</summary>
+<p>The proof starts with <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/proof/Algebra.lean">one byte</a>, follows the <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/proof/Bytes.lean">byte loop</a> through <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/proof/Groups.lean">a group of shreds</a>, then shows that <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/proof/Block.lean">joining the groups</a> preserves every byte of the payload.</p>
+<pre tabindex="0">theorem whole_block {d : Nat → DataRows} {rows : Nat → Rows}
+    {slot groups total : UInt32} (h : ValidBlock d rows slot groups total) :
+    (runBlock rows slot groups total groups.toNat).data = original d groups.toNat :=
+  block_prefix h _ (Nat.le_refl _)</pre>
+<p>Here, <code>d</code> is the original data and <code>rows</code> is what reaches the badge. <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/proof/Block.lean#L140-L147">ValidBlock</a> spells out the conditions. The proof uses the actual functions in <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/lean/Recover.lean">Recover.lean</a> and <a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/lean/Slot.lean">Slot.lean</a>. It assumes the host calls them in order. It doesn’t rely on a matching checksum.</p>
+<p>In the browser replay, the badge recovers 116 of 928 data shreds in <a href="https://explorer.solana.com/block/488744004">slot 488744004</a>. “SHA-256 matched” checks that particular run against the recording. Lean checks the general proof during the build.</p>
+</details>
+<details><summary>Check the app running in this browser</summary>
+<p id="binaryStatus" role="status">Checking the emulator’s app file…</p>
+<p>Compare this SHA-256 with <code>out/app.wasm</code> in the <a href="https://github.com/grubbyhat/lean-badge/actions/runs/53214921307/job/164792049708">Build step</a>, or download <a href="app.wasm" download>app.wasm</a> and run <code>sha256sum app.wasm</code>.</p>
+<code id="hash"></code>
+<p>This checks the browser file. It can’t identify what’s installed on a physical badge or verify the C host, compiler or hardware.</p>
+</details>
+<details><summary>What Lean proves about payments</summary>
+<p>When the wallet approves a message for signing, the payment bytes must match the app’s sender, recipient, amount and memo. The check covers the message layout and program IDs. It leaves the 32-byte recent blockhash unchecked.</p>
+<p><a href="https://github.com/grubbyhat/lean-badge/blob/d2eb964b68d4f1fac8b39d92af90f7095c1d18c0/lean/Wallet.lean#L202-L224">Wallet.signs_what_is_shown ↗</a> covers the approval check. It doesn’t verify the display, name lookup, signing maths or key storage.</p>
+<p>After running the block commands above, check the wallet proof from the same repository in Bash.</p>
+<div class="commands"><pre id="verifyWallet" tabindex="0">(
+  set -e
+  export LEAN_PATH="$(mktemp -d)"
+  for m in Fast Hex Sha512 Sha256 Ed25519 Signing Wallet
+  do
+    lean -R lean -o "$LEAN_PATH/$m.olean" "lean/$m.lean"
+  done
+)</pre><button type="button" data-copy="verifyWallet">Copy commands</button></div>
+<p>Look for <code>Wallet.signs_what_is_shown</code> in the output and an exit code of 0.</p>
+</details>
+<details><summary>What the Vault demo checks</summary>
+<p>The badge compares its calculated address and bump with <a href="https://github.com/aeyakovenko/lean-svm/blob/b0afb6251806c138d244eee9cc485a2f3f67e682/Examples/PdaReturnData.lean#L135-L163">lean-svm’s published test</a>. That proof lives in lean-svm. The badge runs the example.</p></details>
 </dialog>
 <dialog id="install" aria-labelledby="installTitle">
 <button class="close" aria-label="Close">×</button>
