@@ -1,5 +1,42 @@
 # Lean Rings
 
+## Devnet viewing proof on the badge
+
+Version 0.6.0 adds an experimental Schnorr proof of knowledge for the recipient viewing key of a Helius Privacy Rings output. It runs offline in the existing Lean Rings app. Its input is a saved, signed devnet receipt. Use only the dedicated disposable test viewer. Do not put real wallet keys on a badge.
+
+Open **Apps → Lean Rings** with your paired devnet test inbox, route.bin and receipt.bin already loaded. From Private payment press **DOWN**. The badge checks the transaction signature and matches its output. Press **SELECT** to generate a proof with a random challenge or press **RIGHT** to enter a verifier's challenge first. Use 1 to 16 visible ASCII characters without spaces. SELECT on the finished result displays the public proof QR. CANCEL goes back, RIGHT prepares another proof. The original SELECT action on the payment page still reveals the private amount. No mainnet pairing or deployed relay is required for the proof.
+
+| Physical BP26 test | Time to generate | Independent check |
+| --- | ---: | --- |
+| Random challenge 1 | 7.094 s | accepted |
+| Random challenge 2 | 6.948 s | accepted |
+| Verifier-chosen challenge | 6.794 s | accepted |
+
+All three used the same real, finalized, encrypted devnet payment. Timings include obtaining randomness and running the 147-step prover with UI and scheduling overhead. They exclude loading the receipt, checking the sender signature, choosing the challenge, QR rendering and external verification. The largest observed callback used 659,440 of 2,000,000 WASM instructions. The Go/TypeScript SPR transfer prover did not run here. The [official transfer key](https://github.com/helius-labs/privacy-rings/blob/718cdda468f89066dcb30ae2fc1051f7fb584961/prover/server/prover/provingkeys/proving-keys.lock) for the separate one-input, two-output Groth16 test alone is 9,268,304 bytes. A streaming implementation would need a different design.
+
+### What the proof establishes
+
+The prover knows a scalar for the public X25519 viewing key in one encrypted output. The transcript binds the transaction signature, encrypted output, recipient and challenge. No plaintext amount, secret scalar, wallet seed or spending authority is in the proof. The app exports the finished public proof via QR and serial. It is linkable to the public recipient. The badge's ordinary app storage and variable-time arithmetic are unsuitable for production secrets.
+
+This custom proof does not establish the amount, prove a successful decryption, give permission to spend or verify finality. It is separate from a [Privacy Rings transfer proof](https://github.com/helius-labs/privacy-rings/blob/718cdda468f89066dcb30ae2fc1051f7fb584961/docs/spec.md). The protocol does not accept this proof to authorize payments. The [Lean ZK app](../zk/README.md) separately verifies one specific Groth16 circuit. These tests are execution checks and make no formal security claim.
+
+### Reproduce the check
+
+Use a trusted, independently obtained devnet receipt and route. The verifier checks the signed transfer layout but does not consult a blockchain. Confirm the signature on devnet separately if settlement matters. Have the verifier issue a fresh unpredictable challenge and require that same challenge when checking. With a self-selected challenge a previously recorded proof can be replayed.
+
+In a Node environment with @noble/curves 2.5.2, place view-check.mjs beside node_modules. Save the QR text unchanged to proof.txt and run the following with your chosen challenge.
+
+```sh
+node view-check.mjs receipt.bin route.bin proof.txt YourChallenge
+```
+
+Omit the final argument only for a self-challenge. The reference checks canonical prime-order points and scalar, the tag, the X25519 map, the exact transaction signature and the Schnorr equation. Its regression tests change the proof, signature, output index, recipient, ciphertext and challenge and require rejection. CI also generates two distinct proofs for an identical challenge on the compiled WASM with a mock signed transaction.
+
+- [ViewProof.lean](ViewProof.lean) uses the fixed-base arithmetic from [Signing.lean](../lean/Signing.lean) and the [Schnorr proof of knowledge](https://www.rfc-editor.org/rfc/rfc8235.html) construction with application-specific encoding, plus-response convention and Fiat–Shamir domain separation. C supplies OS entropy, the verified public envelope, UI and timing.
+- The statement is SHA-256 of the UTF-8 domain `LeanRings/view/devnet/v1`, the 64-byte transaction signature, 142-byte output envelope and 16-byte challenge. Typed challenges are right-padded with zero bytes.
+- The challenge scalar is SHA-512 of domain, compressed Edwards public point, compressed commitment and statement, reduced little endian modulo the group order. The verifier checks sB = R + cA and (1 − y)u = 1 + y for the tagged Montgomery recipient u.
+- The QR is `LR1:` followed by lowercase hex for the 16-byte challenge, 32-byte public point, 32-byte commitment and 32-byte response. The signed receipt and registered recipient are separate inputs. None of the hardware test files are committed.
+
 ## Private SOL on Solana devnet
 
 Version 0.4.0 receives an encrypted output from a finalized [Helius Privacy Rings transfer](https://www.helius.dev/docs/privacy/guides/receive). The test used two disposable devnet identities. The recipient registry record uses the badge's public viewing key. No spending key is installed on the badge.
@@ -16,7 +53,7 @@ Open a confidential [Helius Privacy Rings memo](https://www.helius.dev/docs/priv
 
 ## Reveal the blind challenge
 
-1. Open **Apps → Lean Rings**. It has a separate ID, `lean-rings`, with no network permissions.
+1. Open **Apps → Lean Rings**. It has a separate ID, `lean-rings`, with HTTP permission for an optional inbox. The memo and viewing proof work offline.
 2. On **Private memo**, press **SELECT** to reveal the message. Press **SELECT** again for the full SHA-256. CANCEL hides the message. The screen also hides it after 45 seconds. The encrypted memo can be reopened.
 3. Compare the four rows with the hash published by the sender before delivery. The [hardware test run](https://github.com/grubbyhat/lean-badge/actions/runs/53320111494) published the following hash. The physical badge displayed the same digest after 4,672 ms.
 
