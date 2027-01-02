@@ -17,15 +17,15 @@ function output(value,index) {
   data[47]=0
   const body=peer.encryptSlot(demo.publicKey(),data,salt,index)
   const pos=Buffer.alloc(4);pos.writeUInt32BE(index)
-  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,Buffer.from([1,83,0,0,0,3]),pub,body])
+  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,Buffer.from([1,84,0,0,0,3]),pub,body])
 }
 function open(frame){
-  assert.equal(frame.length,140)
-  const out=decodeOutputData(frame.subarray(52))
+  assert.equal(frame.length,142)
+  const out=decodeOutputData(frame.subarray(53))
   assert.equal(out.scheme,3)
   assert.equal(out.encoding,'encrypted')
-  assert.equal(hex(out.body.subarray(0,32)),hex(pub))
-  const plain=demo.decryptUtxo(out.body.subarray(32),X25519PublicKey.fromBytes(frame.subarray(0,32)),frame.subarray(32,48),frame.readUInt32BE(48))
+  assert.equal(hex(out.body.subarray(0,33)),hex(pub))
+  const plain=demo.decryptUtxo(out.body.subarray(33),X25519PublicKey.fromBytes(frame.subarray(0,33)),frame.subarray(33,49),frame.readUInt32BE(49))
   const decoded=decodeConfidential(plain)
   assert.equal(decoded.assetId,1n)
   assert.equal(decoded.data.isEmpty(),true)
@@ -43,7 +43,7 @@ if(process.argv[2]==='generate'){
   fs.writeFileSync('extra.bin',output(3141592653n,257))
 } else {
   const lines=fs.readFileSync(process.argv[2],'utf8')
-  const notes=Array.from(lines.matchAll(/rings-output ([0-9a-f]{280})/g),m=>Buffer.from(m[1],'hex'))
+  const notes=Array.from(lines.matchAll(/rings-output ([0-9a-f]{284})/g),m=>Buffer.from(m[1],'hex'))
   assert.ok(notes.length>=1)
   for(const n of notes)assert.equal(open(n),250000000n)
   console.log('Helius SDK opened the Lean outputs')

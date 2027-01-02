@@ -21,6 +21,25 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund @heliuslabs/spr@0.10.1-alpha @solana/kit@8.6.0
           node -e "if(require('./package-lock.json').packages['node_modules/@heliuslabs/spr'].integrity!=='sha512-Y4Kt+G8hSaCPO1ds9Hh8Mm4xeEJq2QQaDVJLaDDl45H49H/4j8d8Uu7EOA03WGwSuDfefQbbM5KXxCkyc9im4Q==')throw Error('unexpected package')"
           node sdk.mjs generate
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Get Lean and the badge tools
+        run: |
+          cd "$RUNNER_TEMP"
+          (
+            curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+            echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst" | sha256sum -c
+            mkdir lean && tar --zstd -xf lean.tar.zst -C lean --strip-components=1
+          ) & lean=$!
+          (
+            git init -q sos && cd sos
+            git fetch -q --depth 1 https://github.com/solana-foundation/solana-os f18d4d7335ccc492a538d7632f102a8a9345869b
+            git checkout -q FETCH_HEAD
+            sh tools/cc/fetch.sh
+          ) & sos=$!
+          wait $lean; wait $sos
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - name: Build and check Lean Rings
+        run: bash rings/build.sh "$RUNNER_TEMP/sos"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: rings
