@@ -23,7 +23,7 @@ bun -e 'const s=await Bun.file(process.argv[1]).text(); const l=s.match(/\/\*[\s
 sed -i -E 's/\bv___x_([0-9]+)_\b/x\1/g; s/\blean_object\*/LO/g; s/^LEAN_EXPORT //; s/^[ \t]+//; /^$/d' out/rings/app/*_lean.c
 echo 'typedef lean_object *LO;' >> out/rings/app/lean/lean.h
 bun shrink.mjs out/rings/app
-# A separate install with no wallet or network capability.
+(cd "$d/app" && zip -qr ../lean-rings.zip .)
 "$sos/tools/cc/badge-cc" "$d/app" -o "$d/app.wasm" --report
 sha256sum "$d/app.wasm"
 bun "$sos/sdk/c/tests/mock-host.ts" "$d/app.wasm" --trace --ticks 0 --keys "" --mock rings/mock.ts >"$d/test.log" 2>&1 || { grep -E 'rings:|PROBLEM|Error|fail' "$d/test.log" | tail -24 | cut -c1-270; exit 1; }

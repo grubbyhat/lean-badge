@@ -1,12 +1,13 @@
 {
   "id": "lean-rings",
   "name": "Lean Rings",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "@grubbyhat",
-  "summary": "Decrypt a Helius Privacy Rings devnet payment or memo in Lean 4. View only.",
+  "summary": "View private SOL outputs over Wi-Fi. Signature check and Lean 4 decryption.",
   "icon": "charge",
   "accent": "386EE0",
   "category": "demos",
   "lang": "c",
-  "permissions": []
+  "permissions": ["http"],
+  "hosts": ["lean-rings-inbox.vercel.app"]
 }

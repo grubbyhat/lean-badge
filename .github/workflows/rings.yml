@@ -67,3 +67,4 @@ jobs:
             out/rings/extra.bin
             out/rings/app.wasm
             out/rings/app.json
+            out/rings/lean-rings.zip

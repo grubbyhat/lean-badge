@@ -1,4 +1,4 @@
-// Offline Helius memo inbox and public interop examples. No wallet or RPC.
+// View-only Helius Privacy Rings inbox.
 #include <lean/lean.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +10,7 @@ extern obj initialize_RingsApp(uint8_t);
 extern obj rings_sample(uint32_t);
 extern obj rings_read(obj);
 extern obj rings_pair(obj);
+extern obj rings_scan(obj,obj,obj);
 extern obj rings_payment(obj,obj,obj);
 extern obj rings_letter(obj,obj,obj);
 extern obj rings_encrypt(obj,obj,uint64_t);
@@ -84,6 +85,8 @@ static int save_contact(void) {
     memset(buf,0,sizeof buf);
     return ok && restore_contact()==1;
 }
+static int load_route(void);
+static unsigned network;
 static void ready(void) {
     char pub[67];
     to_hex(contact,33,pub);
@@ -96,6 +99,8 @@ static void ready(void) {
         for(int i=0;i<12;i++) if(!txid[i] || !strchr("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",txid[i])) have_payment=0;
         memcpy(&pay_slot,payment+155,4);
     }
+    network=load_route();
+    if(network==1) have_payment=0;
     mode=have_payment?PAYMENT:INBOX;
     menu();
 }
@@ -163,21 +168,131 @@ static void show(const char *t,const char *a,const char *b,const char *hint,unsi
     ui_hint(hint);
 }
 
+// Only public routing data. Network byte, signing address and tagged viewing address.
+// Separate media for the disposable demo and the recoverable mainnet viewer.
+#define URL "https://lean-rings-inbox.vercel.app/api/inbox"
+static uint8_t route[67],livekey[32],raw[2400];
+static unsigned source,pending,count,slot,checking;
+static char envelope[3240];
+static int load_route(void) {
+    if(fs_size("route.bin")!=66 || fs_read("route.bin",route,sizeof route)!=66 || route[33]!=4) return 0;
+    if(route[0]==2) return memcmp(contact,route+33,33)?0:2;
+    if(route[0]!=1 || !memcmp(contact,route+33,33)) return 0;
+    char buf[132]={0};
+    uint8_t pub[33];
+    int ok=storage_get_str("rings-view",buf,sizeof buf)==130 && strlen(buf)==130 &&
+        from_hex(buf,livekey,32) && from_hex(buf+64,pub,33) && !memcmp(pub,route+33,33);
+    memset(buf,0,sizeof buf);
+    return ok?1:0;
+}
+static void problem(const char *msg){
+    state=10;
+    printf("rings: inbox %s\n",msg);
+    show("Private inbox",msg,"No receipt loaded","CANCEL   Back",0xCB4655);
+}
+static unsigned unpack(int n){
+    if(n<12 || n>=sizeof envelope || envelope[0]!=(network==1?'M':'D') ||
+       envelope[1]!='1' || envelope[2]!=':') return 0;
+    int i=3;
+    slot=0;
+    while(i<n && envelope[i]!=':'){
+        unsigned digit=(unsigned)(envelope[i++]-'0');
+        if(digit>9 || slot>(UINT32_MAX-digit)/10) return 0;
+        slot=slot*10+digit;
+    }
+    i++;
+    if(!slot || n-i<4 || (n-i)%4 || n-i>3200) return 0;
+    unsigned acc=0,bits=0,len=0;
+    for(;i<n;i++){
+        int c=envelope[i];
+        if(c=='='){
+            if(acc || !((bits==4 && i+2==n && envelope[i+1]=='=') || (bits==2 && i+1==n))) return 0;
+            return len;
+        }
+        int v=c>='A'&&c<='Z'?c-'A':c>='a'&&c<='z'?c-'a'+26:c>='0'&&c<='9'?c-'0'+52:c=='+'?62:c=='/'?63:-1;
+        if(v<0) return 0;
+        acc=(acc<<6)|v; bits+=6;
+        if(bits>=8){ bits-=8; raw[len++]=acc>>bits; acc&=(1u<<bits)-1; }
+    }
+    return len;
+}
+static void intake(int n,unsigned via){
+    count=unpack(n);
+    if(count<320){ problem("Invalid transaction");return; }
+    checking=via;
+    state=12;
+    show("Checking signature","Ed25519","Signed Solana transaction","CANCEL   Stop",BLUE);
+}
+static void received(void *arg,const http_response *r,const char *err){
+    if(state!=11 || pending!=(unsigned)(uintptr_t)arg) return;
+    if(err || !r){problem("Check Wi-Fi or grant");return;}
+    if(r->status==204){problem("No recent output");return;}
+    if(r->status==403){problem("Check badge access");return;}
+    if(r->status!=200 || r->truncated){problem("Relay unavailable");return;}
+    intake(http_body(r,envelope,sizeof envelope),1);
+}
+static void sync_inbox(int replay){
+    if(!network){problem("Pair receiver first");return;}
+    if(replay){
+        if(network!=2 || fs_size("receipt.bin")<1){problem("No saved receipt");return;}
+        intake(fs_read("receipt.bin",envelope,sizeof envelope),2);
+        return;
+    }
+    state=11;
+    started=sys_millis();
+    ui_label_text(brand,network==1?"Helius Privacy Rings   /   Mainnet":"Helius Privacy Rings   /   Devnet");
+    show("Checking inbox","Wi-Fi","Looking for finalized transfers","CANCEL   Stop",BLUE);
+    if(http_post(URL,network==1?"mainnet":"devnet",received,(void *)(uintptr_t)++pending)<0)
+        problem("Check network grant");
+}
+static void verify_step(void){
+    if(state==12){
+        if(crypto_verify(raw+42,raw,count-64,raw+count-64)!=1){problem("Bad signature");return;}
+        state=13;
+        show("Signature verified","Scanning in Lean 4","Matching encrypted outputs","CANCEL   Stop",GREEN);
+        return;
+    }
+    obj p=rings_scan(bytes(raw,count),bytes(route+33,33),bytes(route+1,32));
+    uint8_t rec[RECORD];
+    char sig[92];
+    if(lean_sarray_size(p)!=PACKET || solana_encode(raw+count-64,64,sig,sizeof sig)<80){
+        lean_dec(p);problem("No matching output");return;
+    }
+    memcpy(rec,lean_sarray_cptr(p),PACKET);
+    lean_dec(p);
+    rec[142]=network;memcpy(rec+143,sig,12);memcpy(rec+155,&slot,4);
+    if(crypto_sha256(rec,159,rec+159)!=0){problem("Receipt error");return;}
+    if(source && (slot<pay_slot || (slot==pay_slot && memcmp(payment,rec,159)))){
+        problem("Check receipt order");return;
+    }
+    memcpy(payment,rec,RECORD);memcpy(txid,sig,12);txid[12]=0;
+    pay_slot=slot;
+    source=checking;have_payment=1;mode=PAYMENT;
+    printf("rings: signed receipt verified via %s\n",source==1?"wifi":"replay");
+    menu();
+}
+
 static void menu(void) {
     if(job) { lean_dec(job); job=NULL; }
     if(state==9) { memset(revealed,0,sizeof revealed); layout(); }
     state=0;
     char a[40],b[64];
-    ui_label_text(brand,mode==PAYMENT?"Helius Privacy Rings   /   Devnet":"Helius Privacy Rings   /   Offline demo");
+    ui_label_text(brand,mode==PAYMENT?(payment[142]==1?"Helius Privacy Rings   /   Mainnet":"Helius Privacy Rings   /   Devnet"):"Helius Privacy Rings   /   Offline demo");
     if(mode==PAYMENT) {
         memcpy(frame,payment,PACKET);
         snprintf(b,sizeof b,"Slot %u    /    Output %u",pay_slot,payment[52]);
-        show("Private payment","Amount encrypted",b,"LEFT / RIGHT   Mode     SELECT   Reveal",BLUE);
+        if(source) {
+            snprintf(b,sizeof b,"Slot %u    /    Output %u of 8",pay_slot,1+payment[52]);
+            show(source==1?"Wi-Fi   /   Private SOL":"Replay   /   Devnet","Signature verified",b,"UP   Refresh     SELECT   Reveal",GREEN);
+        } else show("Private payment","Amount encrypted",b,"UP   Wi-Fi     SELECT   Reveal",BLUE);
     } else if(mode==INBOX) {
         memset(frame,0,sizeof frame);
         int n=fs_size("letter.bin");
         letter_size=0;
-        if(n>=178 && n<=225 && fs_read("letter.bin",letter,sizeof letter)==n) {
+        if(network && n<178) {
+            ui_label_text(brand,network==1?"Helius Privacy Rings   /   Mainnet":"Helius Privacy Rings   /   Devnet");
+            show("Private inbox","Check for SOL","View only   /   Lean 4","SELECT   Wi-Fi     RIGHT   Demos",BLUE);
+        } else if(n>=178 && n<=225 && fs_read("letter.bin",letter,sizeof letter)==n) {
             letter_size=(unsigned)n;
             memcpy(frame,letter,PACKET);
             snprintf(b,sizeof b,"Ciphertext    %02X%02X%02X%02X ... %02X%02X",letter[92],letter[93],letter[94],letter[95],letter[n-34],letter[n-33]);
@@ -324,6 +439,10 @@ int32_t on_key(int32_t key,int32_t repeat) {
         reveal();
         return 1;
     }
+    if(!state && (mode==PAYMENT || mode==INBOX) &&
+       (key==KEY_UP || (key==KEY_DOWN && network==2) || (key==KEY_SELECT && mode==INBOX && network && !letter_size))){
+        sync_inbox(key==KEY_DOWN);return 1;
+    }
     if(key==KEY_BACK) {
         if(!state) return 0;
         menu();
@@ -350,7 +469,7 @@ int32_t on_key(int32_t key,int32_t repeat) {
             job=external()?rings_encrypt(bytes(rnd,sizeof rnd),bytes(viewer,33),quarters*250000000ULL)
                           :rings_create(bytes(rnd,sizeof rnd),quarters*250000000ULL);
         } else if(mode==PAYMENT) {
-            job=rings_payment(bytes(dropkey,32),bytes(contact,33),bytes(payment,RECORD));
+            job=rings_payment(bytes(payment[142]==1?livekey:dropkey,32),bytes(payment[142]==1?route+33:contact,33),bytes(payment,RECORD));
         } else if(mode==INBOX) {
             job=rings_letter(bytes(dropkey,32),bytes(contact,33),bytes(letter,letter_size));
         } else job=rings_read(bytes(frame,PACKET));
@@ -361,6 +480,8 @@ int32_t on_key(int32_t key,int32_t repeat) {
 
 void on_tick(int32_t ms) {
     (void)ms;
+    if(state==11 && (unsigned)sys_millis()-started>25000){problem("Wi-Fi timed out");return;}
+    if(state==12 || state==13){verify_step();return;}
     if((state==9 || (state==6 && mode==PAYMENT)) && (unsigned)sys_millis()-reveal_at>=45000) { menu(); return; }
     if(!job || !state || state>=5) return;
     job=rings_step(job);

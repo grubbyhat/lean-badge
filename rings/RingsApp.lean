@@ -1,13 +1,51 @@
 import Transfer
 import Fixture
 
-/- Offline interop. One standalone viewing key for receiving memos.
-   No wallet, signer or network access. -/
+/- View-only receiver. The host checks the Ed25519 signature before scanning. -/
 namespace Rings
 
 def tag := Hex.decode "04"
 def base := (ByteArray.emptyWithCapacity 32).push 9 ++ zeros 31
 def header := Hex.decode "015400000003"
+-- One signed v1 transaction, one private-to-private SPR instruction.
+-- Accept the known layout only. Never search arbitrary bytes for a recipient.
+def u16le (b : ByteArray) (i : Nat) : Nat :=
+  (b.get! i).toNat + 256 * (b.get! (i+1)).toNat
+
+@[export rings_scan]
+def scan (tx contact owner : ByteArray) : ByteArray := Id.run do
+  let bad := ByteArray.emptyWithCapacity 0
+  if tx.size < 320 || tx.size > 2400 || contact.size != 33 || owner.size != 32 then return bad
+  if Fast.slice tx 0 8 != Hex.decode "810100020c000000" || tx.get! 40 != 1 then return bad
+  let stop := tx.size - 64
+  let accounts := (tx.get! 41).toNat
+  let h := 42 + accounts * 32 + 8
+  if accounts < 3 || h+4 > stop then return bad
+  let program := (tx.get! h).toNat
+  if program >= accounts then return bad
+  let off := 42 + 32 * program
+  if Fast.slice tx off (off+32) != Hex.decode "0cbcb578ae61258132eeaf6ac121c0a42b88a2e84fb11e7e2d5ba0afd1273163" then return bad
+  let d := h+4+(tx.get! (h+1)).toNat
+  if d+62 > stop || d + u16le tx (h+2) != stop then return bad
+  if tx.get! d != 16 || tx.get! (d+9) != 4 || Fast.slice tx (d+58) (d+62) != Hex.decode "00000008" then return bad
+  let mut pos := d+62
+  let mut found := bad
+  for i in [:8] do
+    if pos+34 > stop then return bad
+    let kind := tx.get! (pos+32)
+    let index := (tx.get! (pos+33)).toNat
+    if kind > 1 || (kind == 1 && index >= accounts) then return bad
+    let addr := if kind == 0 then pos+33 else 42 + index*32
+    let opt := if kind == 0 then pos+65 else pos+34
+    let data := opt+3
+    if data+89 > stop || tx.get! opt != 1 || u16le tx (opt+1) != 89 then return bad
+    pos := data+89
+    if Fast.slice tx data (data+6) == header && Fast.slice tx (data+6) (data+39) == contact then
+      if found.size != 0 || Fast.slice tx addr (addr+32) != owner then return bad
+      found := Fast.slice tx (d+9) (d+58) ++ (zeros 3).push i.toUInt8 ++ Fast.slice tx data pos
+  if pos >= stop then return bad
+  return found
+
 def label := "TSPP/hpke/TSPP/tx".toUTF8
 
 structure Task where
@@ -62,7 +100,7 @@ def readPacket (frame : ByteArray) : Job :=
 def receivePayment (secret contact record : ByteArray) : Job :=
   if secret.size != 32 || contact.size != 33 || record.size != 191 ||
     record.get! 0 != 4 || contact.get! 0 != 4 ||
-    record.get! 142 != 2 ||
+    (record.get! 142 != 2 && record.get! 142 != 1) ||
     Fast.slice record 53 59 != header || Fast.slice record 59 92 != contact then .failed
   else if (Badge.sha256 (Fast.slice record 0 159)).bytes != Fast.slice record 159 191 then .failed
   else
