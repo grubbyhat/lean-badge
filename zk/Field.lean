@@ -21,25 +21,25 @@ def eq (a b : F) : Bool :=
 
 def diff (a b : F) : F × Bool :=
   let t0 := a.x0 - b.x0
-  let t1 := a.x1 - b.x1 - (t0 >>> 63)
-  let t2 := a.x2 - b.x2 - (t1 >>> 63)
-  let t3 := a.x3 - b.x3 - (t2 >>> 63)
-  let t4 := a.x4 - b.x4 - (t3 >>> 63)
-  let t5 := a.x5 - b.x5 - (t4 >>> 63)
-  let t6 := a.x6 - b.x6 - (t5 >>> 63)
-  let t7 := a.x7 - b.x7 - (t6 >>> 63)
-  (⟨t0 &&& 4294967295, t1 &&& 4294967295, t2 &&& 4294967295, t3 &&& 4294967295, t4 &&& 4294967295, t5 &&& 4294967295, t6 &&& 4294967295, t7 &&& 4294967295⟩, t7 >>> 63 == 1)
+  let t1 := a.x1 - b.x1 - (t0 >>> (63 : UInt64))
+  let t2 := a.x2 - b.x2 - (t1 >>> (63 : UInt64))
+  let t3 := a.x3 - b.x3 - (t2 >>> (63 : UInt64))
+  let t4 := a.x4 - b.x4 - (t3 >>> (63 : UInt64))
+  let t5 := a.x5 - b.x5 - (t4 >>> (63 : UInt64))
+  let t6 := a.x6 - b.x6 - (t5 >>> (63 : UInt64))
+  let t7 := a.x7 - b.x7 - (t6 >>> (63 : UInt64))
+  (⟨t0 &&& (4294967295 : UInt64), t1 &&& (4294967295 : UInt64), t2 &&& (4294967295 : UInt64), t3 &&& (4294967295 : UInt64), t4 &&& (4294967295 : UInt64), t5 &&& (4294967295 : UInt64), t6 &&& (4294967295 : UInt64), t7 &&& (4294967295 : UInt64)⟩, t7 >>> (63 : UInt64) == 1)
 
 def rawAdd (a b : F) : F :=
   let t0 := a.x0 + b.x0
-  let t1 := a.x1 + b.x1 + (t0 >>> 32)
-  let t2 := a.x2 + b.x2 + (t1 >>> 32)
-  let t3 := a.x3 + b.x3 + (t2 >>> 32)
-  let t4 := a.x4 + b.x4 + (t3 >>> 32)
-  let t5 := a.x5 + b.x5 + (t4 >>> 32)
-  let t6 := a.x6 + b.x6 + (t5 >>> 32)
-  let t7 := a.x7 + b.x7 + (t6 >>> 32)
-  ⟨t0 &&& 4294967295, t1 &&& 4294967295, t2 &&& 4294967295, t3 &&& 4294967295, t4 &&& 4294967295, t5 &&& 4294967295, t6 &&& 4294967295, t7 &&& 4294967295⟩
+  let t1 := a.x1 + b.x1 + (t0 >>> (32 : UInt64))
+  let t2 := a.x2 + b.x2 + (t1 >>> (32 : UInt64))
+  let t3 := a.x3 + b.x3 + (t2 >>> (32 : UInt64))
+  let t4 := a.x4 + b.x4 + (t3 >>> (32 : UInt64))
+  let t5 := a.x5 + b.x5 + (t4 >>> (32 : UInt64))
+  let t6 := a.x6 + b.x6 + (t5 >>> (32 : UInt64))
+  let t7 := a.x7 + b.x7 + (t6 >>> (32 : UInt64))
+  ⟨t0 &&& (4294967295 : UInt64), t1 &&& (4294967295 : UInt64), t2 &&& (4294967295 : UInt64), t3 &&& (4294967295 : UInt64), t4 &&& (4294967295 : UInt64), t5 &&& (4294967295 : UInt64), t6 &&& (4294967295 : UInt64), t7 &&& (4294967295 : UInt64)⟩
 
 def reduce (a : F) : F :=
   let t := diff a p
@@ -54,23 +54,23 @@ def sub (a b : F) : F :=
 -- bound the running accumulator by 2p, so no ninth output limb.
 @[noinline] def roundF (a t : F) (b : UInt64) : F :=
   let u0 := a.x0 * b + t.x0
-  let u1 := a.x1 * b + t.x1 + (u0 >>> 32)
-  let u2 := a.x2 * b + t.x2 + (u1 >>> 32)
-  let u3 := a.x3 * b + t.x3 + (u2 >>> 32)
-  let u4 := a.x4 * b + t.x4 + (u3 >>> 32)
-  let u5 := a.x5 * b + t.x5 + (u4 >>> 32)
-  let u6 := a.x6 * b + t.x6 + (u5 >>> 32)
-  let u7 := a.x7 * b + t.x7 + (u6 >>> 32)
-  let m : UInt64 := (u0 * 3834012553) &&& 4294967295
-  let v0 : UInt64 := m * (3632069959 : UInt64) + (u0 &&& 4294967295)
-  let v1 : UInt64 := m * (1008765974 : UInt64) + (u1 &&& 4294967295) + (v0 >>> 32)
-  let v2 : UInt64 := m * (1752287885 : UInt64) + (u2 &&& 4294967295) + (v1 >>> 32)
-  let v3 : UInt64 := m * (2541841041 : UInt64) + (u3 &&& 4294967295) + (v2 >>> 32)
-  let v4 : UInt64 := m * (2172737629 : UInt64) + (u4 &&& 4294967295) + (v3 >>> 32)
-  let v5 : UInt64 := m * (3092268470 : UInt64) + (u5 &&& 4294967295) + (v4 >>> 32)
-  let v6 : UInt64 := m * (3778125865 : UInt64) + (u6 &&& 4294967295) + (v5 >>> 32)
-  let v7 : UInt64 := m * (811880050 : UInt64) + (u7 &&& 4294967295) + (v6 >>> 32)
-  ⟨v1 &&& 4294967295, v2 &&& 4294967295, v3 &&& 4294967295, v4 &&& 4294967295, v5 &&& 4294967295, v6 &&& 4294967295, v7 &&& 4294967295, (u7 >>> 32) + (v7 >>> 32)⟩
+  let u1 := a.x1 * b + t.x1 + (u0 >>> (32 : UInt64))
+  let u2 := a.x2 * b + t.x2 + (u1 >>> (32 : UInt64))
+  let u3 := a.x3 * b + t.x3 + (u2 >>> (32 : UInt64))
+  let u4 := a.x4 * b + t.x4 + (u3 >>> (32 : UInt64))
+  let u5 := a.x5 * b + t.x5 + (u4 >>> (32 : UInt64))
+  let u6 := a.x6 * b + t.x6 + (u5 >>> (32 : UInt64))
+  let u7 := a.x7 * b + t.x7 + (u6 >>> (32 : UInt64))
+  let m : UInt64 := (u0 * (3834012553 : UInt64)) &&& (4294967295 : UInt64)
+  let v0 : UInt64 := m * (3632069959 : UInt64) + (u0 &&& (4294967295 : UInt64))
+  let v1 : UInt64 := m * (1008765974 : UInt64) + (u1 &&& (4294967295 : UInt64)) + (v0 >>> (32 : UInt64))
+  let v2 : UInt64 := m * (1752287885 : UInt64) + (u2 &&& (4294967295 : UInt64)) + (v1 >>> (32 : UInt64))
+  let v3 : UInt64 := m * (2541841041 : UInt64) + (u3 &&& (4294967295 : UInt64)) + (v2 >>> (32 : UInt64))
+  let v4 : UInt64 := m * (2172737629 : UInt64) + (u4 &&& (4294967295 : UInt64)) + (v3 >>> (32 : UInt64))
+  let v5 : UInt64 := m * (3092268470 : UInt64) + (u5 &&& (4294967295 : UInt64)) + (v4 >>> (32 : UInt64))
+  let v6 : UInt64 := m * (3778125865 : UInt64) + (u6 &&& (4294967295 : UInt64)) + (v5 >>> (32 : UInt64))
+  let v7 : UInt64 := m * (811880050 : UInt64) + (u7 &&& (4294967295 : UInt64)) + (v6 >>> (32 : UInt64))
+  ⟨v1 &&& (4294967295 : UInt64), v2 &&& (4294967295 : UInt64), v3 &&& (4294967295 : UInt64), v4 &&& (4294967295 : UInt64), v5 &&& (4294967295 : UInt64), v6 &&& (4294967295 : UInt64), v7 &&& (4294967295 : UInt64), (u7 >>> (32 : UInt64)) + (v7 >>> (32 : UInt64))⟩
 
 @[noinline] def times (a b : F) : F :=
   let t := roundF a zero b.x0
@@ -84,8 +84,8 @@ def sub (a b : F) : F :=
   reduce t
 
 def word (b : ByteArray) (i : Nat) : UInt64 :=
-  (b.get! i).toUInt64 <<< 24 ||| (b.get! (i+1)).toUInt64 <<< 16 |||
-  (b.get! (i+2)).toUInt64 <<< 8 ||| (b.get! (i+3)).toUInt64
+  (b.get! i).toUInt64 <<< (24 : UInt64) ||| (b.get! (i+1)).toUInt64 <<< (16 : UInt64) |||
+  (b.get! (i+2)).toUInt64 <<< (8 : UInt64) ||| (b.get! (i+3)).toUInt64
 
 def readF (b : ByteArray) (i : Nat) : F :=
   ⟨word b (i+28), word b (i+24), word b (i+20), word b (i+16), word b (i+12), word b (i+8), word b (i+4), word b (i+0)⟩

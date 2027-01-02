@@ -29,12 +29,12 @@ def eq (a b : F) : Bool :=
   ${eight(i=>'a.x'+i+' == b.x'+i).join(' && ')}
 
 def diff (a b : F) : F × Bool :=
-${eight(i=>'  let t'+i+' := a.x'+i+' - b.x'+i+(i?' - (t'+(i-1)+' >>> 63)':'')).join('\n')}
-  (⟨${eight(i=>'t'+i+' &&& 4294967295').join(', ')}⟩, t7 >>> 63 == 1)
+${eight(i=>'  let t'+i+' := a.x'+i+' - b.x'+i+(i?' - (t'+(i-1)+' >>> (63 : UInt64))':'')).join('\n')}
+  (⟨${eight(i=>'t'+i+' &&& (4294967295 : UInt64)').join(', ')}⟩, t7 >>> (63 : UInt64) == 1)
 
 def rawAdd (a b : F) : F :=
-${eight(i=>'  let t'+i+' := a.x'+i+' + b.x'+i+(i?' + (t'+(i-1)+' >>> 32)':'')).join('\n')}
-  ⟨${eight(i=>'t'+i+' &&& 4294967295').join(', ')}⟩
+${eight(i=>'  let t'+i+' := a.x'+i+' + b.x'+i+(i?' + (t'+(i-1)+' >>> (32 : UInt64))':'')).join('\n')}
+  ⟨${eight(i=>'t'+i+' &&& (4294967295 : UInt64)').join(', ')}⟩
 
 def reduce (a : F) : F :=
   let t := diff a p
@@ -48,18 +48,18 @@ def sub (a b : F) : F :=
 -- Each product + limb + carry is at most 2^64-1. Inputs below p
 -- bound the running accumulator by 2p, so no ninth output limb.
 @[noinline] def roundF (a t : F) (b : UInt64) : F :=
-${eight(i=>'  let u'+i+' := a.x'+i+' * b + t.x'+i+(i?' + (u'+(i-1)+' >>> 32)':'')).join('\n')}
-  let m : UInt64 := (u0 * ${(-inv)&0xffffffffn}) &&& 4294967295
-${eight(i=>'  let v'+i+' : UInt64 := m * ('+limb(P,i)+' : UInt64) + (u'+i+' &&& 4294967295)'+(i?' + (v'+(i-1)+' >>> 32)':'')).join('\n')}
-  ⟨${eight(i=>i<7?'v'+(i+1)+' &&& 4294967295':'(u7 >>> 32) + (v7 >>> 32)').join(', ')}⟩
+${eight(i=>'  let u'+i+' := a.x'+i+' * b + t.x'+i+(i?' + (u'+(i-1)+' >>> (32 : UInt64))':'')).join('\n')}
+  let m : UInt64 := (u0 * (${(-inv)&0xffffffffn} : UInt64)) &&& (4294967295 : UInt64)
+${eight(i=>'  let v'+i+' : UInt64 := m * ('+limb(P,i)+' : UInt64) + (u'+i+' &&& (4294967295 : UInt64))'+(i?' + (v'+(i-1)+' >>> (32 : UInt64))':'')).join('\n')}
+  ⟨${eight(i=>i<7?'v'+(i+1)+' &&& (4294967295 : UInt64)':'(u7 >>> (32 : UInt64)) + (v7 >>> (32 : UInt64))').join(', ')}⟩
 
 @[noinline] def times (a b : F) : F :=
 ${eight(i=>'  let t := roundF a '+(i?'t':'zero')+' b.x'+i).join('\n')}
   reduce t
 
 def word (b : ByteArray) (i : Nat) : UInt64 :=
-  (b.get! i).toUInt64 <<< 24 ||| (b.get! (i+1)).toUInt64 <<< 16 |||
-  (b.get! (i+2)).toUInt64 <<< 8 ||| (b.get! (i+3)).toUInt64
+  (b.get! i).toUInt64 <<< (24 : UInt64) ||| (b.get! (i+1)).toUInt64 <<< (16 : UInt64) |||
+  (b.get! (i+2)).toUInt64 <<< (8 : UInt64) ||| (b.get! (i+3)).toUInt64
 
 def readF (b : ByteArray) (i : Nat) : F :=
   ⟨${eight(i=>'word b (i+'+(28-i*4)+')').join(', ')}⟩
