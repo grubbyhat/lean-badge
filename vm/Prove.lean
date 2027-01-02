@@ -71,10 +71,10 @@ def share (run : Run) (coins : ByteArray) : Option Round := Id.run do
   let r : Three := ⟨Fast.le64 coins 8,Fast.le64 coins 16,Fast.le64 coins 24⟩
   let s : Three := ⟨Fast.le64 coins 32,Fast.le64 coins 40,Fast.le64 coins 48⟩
   let k := run.amount
-  let d := carries ⟨x,y,z⟩ (0-k) r
+  let d := carries ⟨x,y,z⟩ ((0 : UInt64)-k) r
   let e := carries ⟨x ^^^ mask,y ^^^ mask,z ^^^ mask⟩ k s
   if d.join >>> 63 != 1 || e.join >>> 63 != 0 then return none
-  let left := run.balance ^^^ (0-k) ^^^ (d.join <<< 1)
+  let left := run.balance ^^^ ((0 : UInt64)-k) ^^^ (d.join <<< 1)
   let right := (mask ^^^ run.balance) ^^^ k ^^^ (e.join <<< 1)
   if left != run.balance - k || right != mask-run.balance+k then return none
   return some { views := #[
@@ -89,11 +89,6 @@ def commit (round : Round) (i : Nat) : Round :=
   let c := digest (((empty.push 2).push i.toUInt8) ++ v)
   let flag := (v.get! 43 >>> 7) ||| ((v.get! 51 >>> 7) <<< 1)
   {round with pre := round.pre ++ h, com := round.com ++ c, flags := round.flags.push flag}
-
-def finishRound (run : Run) (round : Round) : Run :=
-  let a := digest (run.inputRoot ++ round.pre)
-  let b := digest (run.traceRoot ++ round.com ++ round.flags)
-  {run with rounds := run.rounds.push round, inputRoot := a, traceRoot := b}
 
 -- Fiat-Shamir challenges from SHA-256 with 2-bit rejection sampling.
 def trits (seed : ByteArray) (i : Nat) (out : ByteArray) : ByteArray := Id.run do
@@ -135,7 +130,7 @@ def step (job : State) (coins : ByteArray) : State :=
   match job with
   | .start amount random =>
     let k := amount.toUInt64
-    let x := k + (Fast.le64 random 0 % (0x100000000 - k))
+    let x := k + (Fast.le64 random 0 % ((0x100000000 : UInt64) - k))
     let run : Run := {amount := k, balance := x, nonce := Fast.slice random 8 24}
     .execute run (Svm.vault Wallet.records x (mask-x) k)
   | .execute run m =>
@@ -158,8 +153,8 @@ def step (job : State) (coins : ByteArray) : State :=
     let s := {run with traceRoot := digest (run.traceRoot ++ r.com ++ r.flags), rounds := run.rounds.push r}
     if s.rounds.size == reps then .seal s else .shareNext s
   | .seal run =>
-    let meta := Fast.push32 ("LVM1".toUTF8 ++ run.nonce) run.amount
-    let header := (meta.push 0) ++ codeHash ++ roHash ++ digest run.path ++ run.inputRoot
+    let headBytes := Fast.push32 ("LVM1".toUTF8 ++ run.nonce) run.amount
+    let header := (headBytes.push 0) ++ codeHash ++ roHash ++ digest run.path ++ run.inputRoot
     .challenge run header (digest (header ++ run.traceRoot)) empty 0
   | .challenge run header seed out i =>
     let bits := trits seed i out

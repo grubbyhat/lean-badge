@@ -1,5 +1,6 @@
-// Minimal offline Solana OS ABI harness for an already built verifier.
-// No host math or crypto functions. No wall-clock claims from this test.
+// Minimal offline Solana OS ABI harness for an already built prover.
+// The only cryptographic host function supplies randomness. No wall-clock claims from this test.
+import {verify} from './verify.mjs'
 import {randomFillSync} from 'node:crypto'
 import {readFileSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -76,5 +77,15 @@ function run(button){
   return proof
 }
 const first=run(null)
+for(const [b,k] of [[first,37],[run(3),500],[run(2),1000000],[run(null),37]]){
+  assert.equal(verify(b,k).instructions,95)
+  assert.throws(()=>verify(b,k+1))
+  for(const i of [0,5,20,24,25,57,89,121,153,185,221,268,320,36976]){
+    const edit=Buffer.from(b); edit[i]^=1
+    assert.throws(()=>verify(edit))
+  }
+  if(b!==first)assert.notDeepEqual(first.subarray(121,153),b.subarray(121,153))
+}
+console.log('PASS 4 executions, 60 rejection checks')
 writeFileSync('out/vm/mock.bin',first)
 console.log('Lean WASM exported',first.length,'bytes')
