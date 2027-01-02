@@ -3,6 +3,7 @@
 param(
   [Parameter(Mandatory=$true)][ValidatePattern('^COM[0-9]+$')][string]$Port,
   [Parameter(Mandatory=$true,ParameterSetName='Install')][string]$Folder,
+  [Parameter(Mandatory=$true,ParameterSetName='Payment')][string]$PaymentFolder,
   [Parameter(Mandatory=$true,ParameterSetName='Memo')][switch]$Inbox,
   [Parameter(ParameterSetName='Memo')][string]$Letter,
   [Parameter(ParameterSetName='Memo')][switch]$FromPipe,
@@ -48,6 +49,28 @@ function Start-Inbox($serial) {
   $target=$Matches[1]
   $script:payHome=($boot -match 'rings: menu 8')
   return $target
+}
+if($PaymentFolder){
+  $record=Get-Content -LiteralPath (Join-Path $PaymentFolder 'receipt.json') -Raw|ConvertFrom-Json
+  $frame=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath (Join-Path $PaymentFolder 'output.bin')).Path)
+  if($record.network -ne 'devnet' -or $record.signature -cnotmatch '^[1-9A-HJ-NP-Za-km-z]{86,88}$' -or
+     $frame.Length -ne 142 -or (Get-Sha $frame) -ne $record.outputHash -or $record.spentInputs -lt 1){
+    throw 'Invalid devnet receipt.'
+  }
+  $tag=[Text.Encoding]::ASCII.GetBytes($record.signature.Substring(0,12))
+  [byte[]]$body=$frame+@([byte]2)+$tag+[BitConverter]::GetBytes([uint32]$record.slot)
+  [byte[]]$payload=$body+[Security.Cryptography.SHA256]::Create().ComputeHash($body)
+  if($payload.Length -ne 191){throw 'Wrong length'}
+  $s=Open-Badge $Port
+  try{
+    $dest=Start-Inbox $s
+    if(([BitConverter]::ToString($frame,59,33)).Replace('-','') -ne $dest){throw 'Payment targets a different inbox.'}
+    [void](Send-Line $s 'open home')
+    Send-File $s 'payment.bin' $payload
+    if((Start-Inbox $s) -ne $dest -or !$script:payHome){throw 'Receipt did not load.'}
+    'Devnet output delivered. SELECT reveals the payment.'
+  } finally { $s.Close() }
+  return
 }
 if($Inbox) {
   $s=Open-Badge $Port

@@ -1,6 +1,18 @@
 # Lean Rings
 
-Open a confidential [Helius Privacy Rings memo](https://www.helius.dev/docs/privacy/guides/send) on a Solana Breakpoint badge. The SDK seals a fresh message, USB delivers the ciphertext and Lean 4 decrypts it on the device. **No Solana transaction is created, signed, submitted or proved.** No funds move.
+## Private SOL on Solana devnet
+
+Version 0.4.0 receives an encrypted output from a finalized [Helius Privacy Rings transfer](https://www.helius.dev/docs/privacy/guides/receive). The test used two disposable devnet identities. The recipient registry record uses the badge's public viewing key. No spending key is installed on the badge.
+
+After delivery, **Private payment** opens by default. Press **SELECT** to see the amount, **CANCEL** to hide it or **RIGHT** from the sealed screen to switch to the memo inbox. The receiver displays the last imported output. It does not poll for new payments, track the spendable balance or deduplicate past receipts. The amount hides automatically after 45 seconds. Opening the same receipt again does not create a payment.
+
+Run [Receive Devnet](../payment/receive.ps1) with a finalized signature and the USB badge connected. The PC checks Solana's devnet genesis, successful finalization and the shielded pool program log. It asks the Helius indexer for the matching proof-backed transfer. Exactly one 89-byte confidential SOL output must target the badge's viewing key. The PC also checks that the transaction bytes contain that output, transaction viewing public key and salt. It forwards encrypted data and receipt metadata over USB. The badge verifies a transport checksum, derives the shared key and reads the amount in Lean. The host and RPC are trusted for transaction status. The badge does not verify consensus, the ZK proof or the UTXO commitment.
+
+The read-only helper uses Windows PowerShell, Node 24, the pinned SDK runtime and an existing Helius endpoint in the SOLANA_RPC_URL environment variable. Pass -SdkFolder for an existing runtime directory containing @heliuslabs/spr 0.10.1-alpha and @solana/kit 8.6.0. The helper never requires a spending key. See [the test notes](../payment/README.md).
+
+## Memo demo
+
+Open a confidential [Helius Privacy Rings memo](https://www.helius.dev/docs/privacy/guides/send) on a Solana Breakpoint badge. The SDK seals a fresh message, USB delivers the ciphertext and Lean 4 decrypts it on the device. This separate memo mode is offline and does not move funds.
 
 ## Reveal the blind challenge
 
