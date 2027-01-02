@@ -1,0 +1,12 @@
+{
+  "id": "lean-zk",
+  "name": "Lean ZK",
+  "version": "0.1.0",
+  "author": "@grubbyhat",
+  "summary": "Verify a Helius Privacy Rings Groth16 proof offline in Lean 4.",
+  "icon": "charge",
+  "accent": "4A8AFF",
+  "category": "demos",
+  "lang": "c",
+  "permissions": []
+}
