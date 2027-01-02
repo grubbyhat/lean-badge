@@ -10,6 +10,10 @@ extern obj initialize_RingsApp(uint8_t);
 extern obj rings_sample(uint32_t);
 extern obj rings_read(obj);
 extern obj rings_pair(obj);
+extern obj view_begin(obj,obj,obj,obj,obj);
+extern obj view_step(obj);
+extern uint32_t view_phase(obj);
+extern obj view_output(obj);
 extern obj rings_scan(obj,obj,obj);
 extern obj rings_payment(obj,obj,obj);
 extern obj rings_letter(obj,obj,obj);
@@ -245,6 +249,101 @@ static void sync_inbox(int replay){
     if(http_post(URL,network==1?"mainnet":"devnet",received,(void *)(uintptr_t)++pending)<0)
         problem("Check network grant");
 }
+// Proving uses only the dedicated devnet viewing identity. The C host
+// supplies entropy, passes byte buffers, times the work and renders the UI.
+#define PROOF_ASK 14
+#define PROOF_BUSY 15
+#define PROOF_DONE 16
+#define PROOF_QR 17
+#define PROOF_INPUT 18
+static uint8_t signature[64],challenge[16];
+static char proof_text[229];
+static unsigned custom,elapsed,peak,work,proof_stage,proving;
+static void review(void) {
+    char text[60];
+    state=PROOF_ASK;
+    if(custom)snprintf(text,sizeof text,"Challenge   %.16s",(char *)challenge);
+    else snprintf(text,sizeof text,"Tx  %s...   /   Output %u",txid,payment[52]+1);
+    ui_label_text(brand,"Helius Privacy Rings   /   Devnet");
+    show("Prove viewing key",custom?"Custom challenge":"Fresh challenge",text,"RIGHT   Challenge     SELECT   Prove",BLUE);
+    graphic(50,BLUE);
+}
+static void typed(void *arg,const char *input){
+    (void)arg;
+    if(state!=PROOF_INPUT)return;
+    custom=0;
+    if(input && *input && strlen(input)<=16){
+        for(const char *p=input;*p;p++)if(*p<33 || *p>126){problem("Use visible ASCII");return;}
+        memset(challenge,0,16);
+        memcpy(challenge,input,strlen(input));custom=1;
+    }
+    review();
+}
+static void proof_done(void){
+    char a[40],b[60];
+    state=PROOF_DONE;
+    snprintf(a,sizeof a,"%u.%03u seconds",elapsed/1000,elapsed%1000);
+    snprintf(b,sizeof b,"Viewing key   /   Proof %.8s",proof_text+100);
+    ui_label_text(brand,"Helius Privacy Rings   /   Devnet");
+    show("Generated in Lean 4",a,b,"RIGHT   Again     SELECT   Proof QR",GREEN);
+    graphic(50,GREEN);
+}
+static void make_proof(void){
+    uint8_t rnd[32];
+    if(network!=2 || payment[142]!=2 || source!=2 || memcmp(payment+59,contact,33)){
+        problem("Devnet receipt only");return;
+    }
+    started=sys_millis();
+    if(getentropy(rnd,32) || (!custom && getentropy(challenge,16))){
+        problem("No randomness");return;
+    }
+    steps=peak=proof_stage=0;
+    state=PROOF_BUSY;
+    job=view_begin(bytes(dropkey,32),bytes(payment,PACKET),bytes(signature,64),bytes(challenge,16),bytes(rnd,32));
+    memset(rnd,0,sizeof rnd);
+    work=sys_millis()-started;
+}
+static void prove_tick(void){
+    unsigned t=sys_millis();
+    job=view_step(job);
+    unsigned delta=sys_millis()-t;
+    work+=delta;
+    if(delta>peak)peak=delta;
+    steps++;
+    unsigned phase=ASK(view_phase);
+    if(phase>=5){
+        elapsed=sys_millis()-started;
+        obj p=ASK(view_output);
+        lean_dec(job);job=NULL;
+        if(phase!=5 || lean_sarray_size(p)!=96){
+            lean_dec(p);problem("Proof failed");return;
+        }
+        memcpy(proof_text,"LR1:",4);
+        to_hex(challenge,16,proof_text+4);
+        to_hex(lean_sarray_cptr(p),96,proof_text+36);
+        lean_dec(p);
+        proof_done();
+        printf("view: proved elapsed=%u work=%u peak=%u steps=%u live=%u\n",elapsed,work,peak,steps,(unsigned)rt_live_objects());
+        // Public transcript only. Never print the seed, nonce, or amount.
+        printf("view-pub %.116s\n",proof_text);
+        printf("view-end %s\n",proof_text+116);
+        return;
+    }
+    if(proof_stage!=phase){
+        const char *phases[]={"","Bind receipt","Check viewer","Commitment","Response"};
+        const char *detail_text[]={"","SHA-256   /   SHA-512","X25519 recipient","Schnorr   /   Edwards25519","Fiat-Shamir   /   SHA-512"};
+        proof_stage=phase;
+        show("Proving in Lean 4",phases[phase],detail_text[phase],"CANCEL   Stop",BLUE);
+    }
+    if(steps==1 || steps%3==0)graphic(steps/3,BLUE);
+}
+static void proof_qr(void){
+    ui_clear();
+    ui_obj q=ui_qr(61,0,198,proof_text);
+    badge_obj_free(&q);
+    ui_hint("CANCEL   Back     Public proof only");
+    state=PROOF_QR;
+}
 static void verify_step(void){
     if(state==12){
         if(crypto_verify(raw+42,raw,count-64,raw+count-64)!=1){problem("Bad signature");return;}
@@ -265,14 +364,17 @@ static void verify_step(void){
     if(source && (slot<pay_slot || (slot==pay_slot && memcmp(payment,rec,159)))){
         problem("Check receipt order");return;
     }
+    memcpy(signature,raw+count-64,64);
     memcpy(payment,rec,RECORD);memcpy(txid,sig,12);txid[12]=0;
     pay_slot=slot;
     source=checking;have_payment=1;mode=PAYMENT;
     printf("rings: signed receipt verified via %s\n",source==1?"wifi":"replay");
+    if(proving && source==2){custom=0;review();return;}
     menu();
 }
 
 static void menu(void) {
+    proving=0;
     if(job) { lean_dec(job); job=NULL; }
     if(state==9) { memset(revealed,0,sizeof revealed); layout(); }
     state=0;
@@ -283,8 +385,8 @@ static void menu(void) {
         snprintf(b,sizeof b,"Slot %u    /    Output %u",pay_slot,payment[52]);
         if(source) {
             snprintf(b,sizeof b,"Slot %u    /    Output %u of 8",pay_slot,1+payment[52]);
-            show(source==1?"Wi-Fi   /   Private SOL":"Replay   /   Devnet","Signature verified",b,"UP   Refresh     SELECT   Reveal",GREEN);
-        } else show("Private payment","Amount encrypted",b,"UP   Wi-Fi     SELECT   Reveal",BLUE);
+            show(source==1?"Wi-Fi   /   Private SOL":"Replay   /   Devnet","Signature verified",b,network==2?"DOWN   Prove     SELECT   Reveal":"UP   Refresh     SELECT   Reveal",GREEN);
+        } else show("Private payment","Amount encrypted",b,network==2?"DOWN   Prove     SELECT   Reveal":"UP   Wi-Fi     SELECT   Reveal",BLUE);
     } else if(mode==INBOX) {
         memset(frame,0,sizeof frame);
         int n=fs_size("letter.bin");
@@ -434,6 +536,19 @@ void on_start(void) {
 int32_t on_key(int32_t key,int32_t repeat) {
     if(repeat) return 1;
     if(pairing) return key!=KEY_BACK;
+    if(state==PROOF_INPUT)return 1;
+    if(state==PROOF_QR){
+        if(key==KEY_BACK || key==KEY_SELECT){layout();proof_done();}
+        return 1;
+    }
+    if(state==PROOF_DONE && key==KEY_SELECT){proof_qr();return 1;}
+    if(state==PROOF_DONE && key==KEY_RIGHT){review();return 1;}
+    if(state==PROOF_ASK && key==KEY_RIGHT){
+        state=PROOF_INPUT;
+        if(ui_input("Public challenge",16,typed,NULL)<0)review();
+        return 1;
+    }
+    if(state==PROOF_ASK && key==KEY_SELECT){make_proof();return 1;}
     if(state==9 && key==KEY_SELECT) {
         show_digest=!show_digest;
         reveal();
@@ -441,7 +556,8 @@ int32_t on_key(int32_t key,int32_t repeat) {
     }
     if(!state && (mode==PAYMENT || mode==INBOX) &&
        (key==KEY_UP || (key==KEY_DOWN && network==2) || (key==KEY_SELECT && mode==INBOX && network && !letter_size))){
-        sync_inbox(key==KEY_DOWN);return 1;
+        proving=key==KEY_DOWN;
+        sync_inbox(proving);return 1;
     }
     if(key==KEY_BACK) {
         if(!state) return 0;
@@ -480,6 +596,7 @@ int32_t on_key(int32_t key,int32_t repeat) {
 
 void on_tick(int32_t ms) {
     (void)ms;
+    if(state==PROOF_BUSY){prove_tick();return;}
     if(state==11 && (unsigned)sys_millis()-started>25000){problem("Wi-Fi timed out");return;}
     if(state==12 || state==13){verify_step();return;}
     if((state==9 || (state==6 && mode==PAYMENT)) && (unsigned)sys_millis()-reveal_at>=45000) { menu(); return; }

@@ -1,9 +1,9 @@
 {
   "id": "lean-rings",
   "name": "Lean Rings",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "@grubbyhat",
-  "summary": "View private SOL outputs over Wi-Fi. Signature check and Lean 4 decryption.",
+  "summary": "Private SOL inbox and devnet viewing-key proofs generated in Lean 4.",
   "icon": "charge",
   "accent": "386EE0",
   "category": "demos",

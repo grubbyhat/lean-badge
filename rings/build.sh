@@ -8,9 +8,10 @@ one() {
   local src=$1 m=$2
   lean -R "$src" -o "$d/o/$m.olean" -c "$d/app/${m,,}_lean.c" "$src/$m.lean"
 }
-for m in Fast Hex Sha512 Ed25519 Sha256; do one lean "$m"; done
+for m in Fast Hex Sha512 Ed25519 Sha256 Signing; do one lean "$m"; done
 one "$d" Fixture
 one rings Transfer
+one rings ViewProof
 one rings RingsApp
 lean -R rings rings/Check.lean
 cp -r app/rt.c app/lean rings/app.json rings/main.c "$d/app/"
