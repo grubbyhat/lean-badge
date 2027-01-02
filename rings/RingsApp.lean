@@ -14,11 +14,12 @@ structure Task where
   writing : Bool
   payload : ByteArray
   envelope : ByteArray
+  recipient : ByteArray
 
 inductive Job where
   | failed
-  | publicPoint (random : ByteArray) (value : UInt64) (l : Ladder)
-  | publicInv (random : ByteArray) (value : UInt64) (a : Inv)
+  | publicPoint (random dest : ByteArray) (value : UInt64) (l : Ladder)
+  | publicInv (random dest : ByteArray) (value : UInt64) (a : Inv)
   | shared (task : Task) (l : Ladder)
   | inverse (task : Task) (a : Inv)
   | extract (task : Task) (dh : ByteArray)
@@ -31,7 +32,7 @@ inductive Job where
 
 def plaintext (amount : UInt64) (random : ByteArray) : ByteArray :=
   let p := Fast.push64 (Fast.push64 (ByteArray.emptyWithCapacity 50) 1) amount
-  p ++ Fast.slice random 48 79 ++ zeros 3
+  p.push 0 ++ Fast.slice random 48 79 ++ zeros 2
 
 def parse (b : ByteArray) : Job :=
   if b.size != 50 || Fast.le64 b 0 != 1 || b.get! 48 != 0 || b.get! 49 != 0 then .failed
@@ -46,30 +47,36 @@ def readPacket (frame : ByteArray) : Job :=
   else
     let peer := Fast.slice frame 1 33
     if (Ed25519.Fe.fromBytes peer).toBytes != peer then .failed
-    else .shared ⟨false, Fast.slice frame 92 142, Fast.slice frame 0 53⟩
+    else .shared ⟨false, Fast.slice frame 92 142, Fast.slice frame 0 53, receiverPub⟩
       (Ladder.init receiver peer)
 
 @[export rings_sample]
 def examplePacket (_ : UInt32) : ByteArray := sample
 
+@[export rings_encrypt]
+def encrypt (random dest : ByteArray) (value : UInt64) : Job :=
+  if random.size != 80 || value == 0 || dest.size != 33 || dest.get! 0 != 4 then .failed
+  else
+    let peer := Fast.slice dest 1 33
+    if (Ed25519.Fe.fromBytes peer).toBytes != peer then .failed
+    else .publicPoint random dest value (Ladder.init (Fast.slice random 0 32) base)
+
 @[export rings_create]
-def create (random : ByteArray) (value : UInt64) : Job :=
-  if random.size != 80 || value == 0 then .failed
-  else .publicPoint random value (Ladder.init (Fast.slice random 0 32) base)
+def create (random : ByteArray) (value : UInt64) : Job := encrypt random receiverPub value
 
 def context (t : Task) := label ++ Fast.slice t.envelope 33 53
 
 @[export rings_step]
 def step : Job → Job
-  | .publicPoint random v l =>
+  | .publicPoint random dest v l =>
     let a := l.step
-    if a.left == 0 then .publicInv random v {x := a.x, z := a.z} else .publicPoint random v a
-  | .publicInv random v a =>
+    if a.left == 0 then .publicInv random dest v {x := a.x, z := a.z} else .publicPoint random dest v a
+  | .publicInv random dest v a =>
     let y := a.step
-    if y.left != 0 then .publicInv random v y else
+    if y.left != 0 then .publicInv random dest v y else
     let envelope := tag ++ y.finish ++ Fast.slice random 32 48 ++ zeros 4
-    .shared ⟨true, plaintext v random, envelope⟩
-      (Ladder.init (Fast.slice random 0 32) (Fast.slice receiverPub 1 33))
+    .shared ⟨true, plaintext v random, envelope, dest⟩
+      (Ladder.init (Fast.slice random 0 32) (Fast.slice dest 1 33))
   | .shared task l =>
     let a := l.step
     if a.left == 0 then .inverse task {x := a.x, z := a.z} else .shared task a
@@ -78,7 +85,7 @@ def step : Job → Job
     if y.left == 0 then .extract task y.finish else .inverse task y
   | .extract task dh =>
     if dh == zeros 32 then .failed else
-    .first task (hmac (zeros 32) (dh ++ Fast.slice task.envelope 0 33 ++ receiverPub))
+    .first task (hmac (zeros 32) (dh ++ Fast.slice task.envelope 0 33 ++ task.recipient))
   | .first task key => .second task key (hmac key ((context task).push 1))
   | .second task key aes =>
     .prepare task aes (Fast.slice (hmac key ((aes ++ context task).push 2)) 0 12)
@@ -86,7 +93,7 @@ def step : Job → Job
   | .process task keys nonce out =>
     let data := cryptPart keys nonce task.payload out
     if data.size < 50 then .process task keys nonce data
-    else if task.writing then .sealed (task.envelope ++ header ++ receiverPub ++ data)
+    else if task.writing then .sealed (task.envelope ++ header ++ task.recipient ++ data)
     else parse data
   | x => x
 

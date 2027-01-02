@@ -1,7 +1,7 @@
 {
   "id": "lean-rings",
   "name": "Lean Rings",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "@grubbyhat",
   "summary": "Open and create Helius Privacy Rings test outputs in Lean 4. Offline demo only.",
   "icon": "charge",

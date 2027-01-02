@@ -1,32 +1,31 @@
 // Public interop data only. No Solana signer, wallet, network client or provider credentials.
 import {ViewingKey,X25519PublicKey} from '@heliuslabs/spr/keypair'
-import {decodeConfidential,decodeOutputData} from '@heliuslabs/spr/transaction'
+import {Data,decodeConfidential,decodeOutputData,encodeConfidential,encodeOutputData} from '@heliuslabs/spr/transaction'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const seq=(i,n=32)=>Uint8Array.from({length:n},(_,k)=>i+k)
 const hex=x=>Buffer.from(x).toString('hex')
 const demo=ViewingKey.fromBytes(seq(1))
 const peer=ViewingKey.fromBytes(seq(41))
+const separate=ViewingKey.fromBytes(seq(115))
 const salt=seq(91,16)
 const pub=demo.publicKey().toBytes()
 function output(value,index) {
-  const data=Buffer.alloc(50)
-  data.writeBigUInt64LE(1n)
-  data.writeBigUInt64LE(value,8)
-  data.set(seq(7),16)
-  data[47]=0
+  const blinding=seq(7);blinding[0]=0
+  const data=encodeConfidential({assetId:1n,amount:value,blinding,data:new Data()})
   const body=peer.encryptSlot(demo.publicKey(),data,salt,index)
   const pos=Buffer.alloc(4);pos.writeUInt32BE(index)
-  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,Buffer.from([1,84,0,0,0,3]),pub,body])
+  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,encodeOutputData(3,Buffer.concat([pub,body]))])
 }
-function open(frame){
+function open(frame,viewer=demo){
   assert.equal(frame.length,142)
   const out=decodeOutputData(frame.subarray(53))
   assert.equal(out.scheme,3)
   assert.equal(out.encoding,'encrypted')
-  assert.equal(hex(out.body.subarray(0,33)),hex(pub))
-  const plain=demo.decryptUtxo(out.body.subarray(33),X25519PublicKey.fromBytes(frame.subarray(0,33)),frame.subarray(33,49),frame.readUInt32BE(49))
+  assert.equal(hex(out.body.subarray(0,33)),hex(viewer.publicKey().toBytes()))
+  const plain=viewer.decryptUtxo(out.body.subarray(33),X25519PublicKey.fromBytes(frame.subarray(0,33)),frame.subarray(33,49),frame.readUInt32BE(49))
   const decoded=decodeConfidential(plain)
+  assert.equal(decoded.blinding[0],0)
   assert.equal(decoded.assetId,1n)
   assert.equal(decoded.data.isEmpty(),true)
   return decoded.amount
@@ -40,11 +39,13 @@ const lean='import Hex\nnamespace Rings\n'+
   'def sample := Hex.decode "'+hex(note)+'"\nend Rings\n'
 if(process.argv[2]==='generate'){
   fs.writeFileSync('Fixture.lean',lean)
+  fs.writeFileSync('viewer.bin',separate.publicKey().toBytes())
   fs.writeFileSync('extra.bin',output(3141592653n,257))
 } else {
   const lines=fs.readFileSync(process.argv[2],'utf8')
-  const notes=Array.from(lines.matchAll(/rings-output ([0-9a-f]{284})/g),m=>Buffer.from(m[1],'hex'))
-  assert.ok(notes.length>=1)
-  for(const n of notes)assert.equal(open(n),250000000n)
-  console.log('Helius SDK opened the Lean outputs')
+  const notes=Array.from(lines.matchAll(/rings-head ([0-9a-f]{142})[^]*?rings-tail ([0-9a-f]{142})/g),m=>Buffer.from(m[1]+m[2],'hex'))
+  assert.equal(notes.length,4)
+  for(const n of notes.slice(0,3))assert.equal(open(n),250000000n)
+  assert.equal(open(notes[3],separate),500000000n)
+  console.log('Helius SDK opened three Lean demo outputs and a separate recipient output')
 }

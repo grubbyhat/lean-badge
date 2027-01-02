@@ -13,4 +13,6 @@ def finishDemo (j : Job) : Job := Id.run do
 #guard stage (finishDemo (readPacket (sample.set! 52 4))) == 7
 #guard stage (create (zeros 79) 1) == 7
 #guard stage (create (zeros 80) 0) == 7
+#guard stage (encrypt (zeros 80) (zeros 32) 1) == 7
+#guard stage (finishDemo (encrypt (zeros 80) (tag ++ zeros 32) 1)) == 7
 end Rings
