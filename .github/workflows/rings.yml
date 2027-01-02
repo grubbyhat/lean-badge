@@ -3,6 +3,11 @@ on:
   push:
     paths: ['rings/**', '.github/workflows/rings.yml', 'lean/**', 'app/rt.c']
   workflow_dispatch:
+    inputs:
+      receiver:
+        description: Public disposable demo inbox address for a blind challenge. Never enter a private key.
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -21,6 +26,20 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund @heliuslabs/spr@0.10.1-alpha @solana/kit@8.6.0
           node -e "if(require('./package-lock.json').packages['node_modules/@heliuslabs/spr'].integrity!=='sha512-Y4Kt+G8hSaCPO1ds9Hh8Mm4xeEJq2QQaDVJLaDDl45H49H/4j8d8Uu7EOA03WGwSuDfefQbbM5KXxCkyc9im4Q==')throw Error('unexpected package')"
           node sdk.mjs generate
+      - name: Seal a random challenge for a disposable public demo inbox
+        if: github.event_name == 'workflow_dispatch' && inputs.receiver != ''
+        working-directory: out/rings
+        env:
+          RECEIVER: ${{ inputs.receiver }}
+        run: node memo.mjs challenge "$RECEIVER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'workflow_dispatch' && inputs.receiver != ''
+        with:
+          name: sealed-memo
+          retention-days: 1
+          path: |
+            out/rings/letter.bin
+            out/rings/commitment.txt
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - name: Get Lean and the badge tools
         run: |
