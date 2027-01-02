@@ -1,0 +1,12 @@
+{
+  "id":"lean-vm",
+  "name":"Lean VM",
+  "version":"0.1.0",
+  "lang":"c",
+  "summary":"Run the lean-svm Vault and prove its private arithmetic offline in Lean.",
+  "category":"demos",
+  "author":"@grubbyhat",
+  "icon":"charge",
+  "accent":"4A8AFF",
+  "permissions":[]
+}
