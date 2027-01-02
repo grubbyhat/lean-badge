@@ -46,3 +46,5 @@ jobs:
           path: |
             out/rings/Fixture.lean
             out/rings/extra.bin
+            out/rings/app.wasm
+            out/rings/app.json

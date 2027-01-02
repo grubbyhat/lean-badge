@@ -13,7 +13,7 @@ def label := "TSPP/hpke/TSPP/tx".toUTF8
 structure Task where
   writing : Bool
   payload : ByteArray
-  meta : ByteArray
+  envelope : ByteArray
 
 inductive Job where
   | failed
@@ -57,7 +57,7 @@ def create (random : ByteArray) (value : UInt64) : Job :=
   if random.size != 80 || value == 0 then .failed
   else .publicPoint random value (Ladder.init (Fast.slice random 0 32) base)
 
-def context (t : Task) := label ++ Fast.slice t.meta 33 53
+def context (t : Task) := label ++ Fast.slice t.envelope 33 53
 
 @[export rings_step]
 def step : Job → Job
@@ -67,8 +67,8 @@ def step : Job → Job
   | .publicInv random v a =>
     let y := a.step
     if y.left != 0 then .publicInv random v y else
-    let meta := tag ++ y.finish ++ Fast.slice random 32 48 ++ zeros 4
-    .shared ⟨true, plaintext v random, meta⟩
+    let envelope := tag ++ y.finish ++ Fast.slice random 32 48 ++ zeros 4
+    .shared ⟨true, plaintext v random, envelope⟩
       (Ladder.init (Fast.slice random 0 32) (Fast.slice receiverPub 1 33))
   | .shared task l =>
     let a := l.step
@@ -78,7 +78,7 @@ def step : Job → Job
     if y.left == 0 then .extract task y.finish else .inverse task y
   | .extract task dh =>
     if dh == zeros 32 then .failed else
-    .first task (hmac (zeros 32) (dh ++ Fast.slice task.meta 0 33 ++ receiverPub))
+    .first task (hmac (zeros 32) (dh ++ Fast.slice task.envelope 0 33 ++ receiverPub))
   | .first task key => .second task key (hmac key ((context task).push 1))
   | .second task key aes =>
     .prepare task aes (Fast.slice (hmac key ((aes ++ context task).push 2)) 0 12)
@@ -86,7 +86,7 @@ def step : Job → Job
   | .process task keys nonce out =>
     let data := cryptPart keys nonce task.payload out
     if data.size < 50 then .process task keys nonce data
-    else if task.writing then .sealed (task.meta ++ header ++ receiverPub ++ data)
+    else if task.writing then .sealed (task.envelope ++ header ++ receiverPub ++ data)
     else parse data
   | x => x
 
