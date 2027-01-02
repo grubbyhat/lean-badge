@@ -1,3 +1,4 @@
+import {makeMemo} from './memo.mjs'
 // Public interop data only. No Solana signer, wallet, network client or provider credentials.
 import {ViewingKey,X25519PublicKey} from '@heliuslabs/spr/keypair'
 import {decodeConfidential,decodeOutputData} from '@heliuslabs/spr/transaction'
@@ -41,6 +42,13 @@ const lean='import Hex\nnamespace Rings\n'+
   'def receiverPub := Hex.decode "'+hex(pub)+'"\n'+
   'def sample := Hex.decode "'+hex(note)+'"\nend Rings\n'
 if(process.argv[2]==='generate'){
+  const msg='A private memo'
+  const letter=await makeMemo(hex(pub),msg,true)
+  const verify=decodeOutputData(letter.subarray(53,-32))
+  const decoded=decodeConfidential(demo.decryptUtxo(verify.body.subarray(33),X25519PublicKey.fromBytes(letter.subarray(0,33)),letter.subarray(33,49),0))
+  assert.equal(Buffer.from(decoded.data.memo()).toString(),msg)
+  console.log('SDK recovered fresh confidential memo, bytes match offline encoder')
+  fs.writeFileSync('letter-test.bin',letter)
   fs.writeFileSync('Fixture.lean',lean)
   fs.writeFileSync('viewer.bin',separate.publicKey().toBytes())
   fs.writeFileSync('extra.bin',output(3141592653n,257))
