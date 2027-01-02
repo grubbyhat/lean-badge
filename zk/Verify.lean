@@ -35,7 +35,8 @@ def pairing (g : G) (q : H) : Pair := ⟨g,q,q⟩
 
 def initLoop (pr : Proof) (g : G) : Work :=
   if eq g.z zero then .fail else
-  .miller #[pairing pr.a.neg pr.b, pairing (decodeG vk 128) (decodeH vk 192),
+  -- The SDK parseProof already negates A. Use the returned point verbatim.
+  .miller #[pairing pr.a pr.b, pairing (decodeG vk 128) (decodeH vk 192),
             pairing g (decodeH vk 320), pairing pr.c (decodeH vk 448)] 0 0 0 unit
 
 -- Multi-Miller loop across four pairs, sharing each squaring. The two
