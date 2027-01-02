@@ -170,7 +170,7 @@ int32_t on_key(int32_t key,int32_t repeat) {
             if(getentropy(rnd,sizeof rnd)) { badge_fail("No randomness"); return 0; }
             job=external()?rings_encrypt(bytes(rnd,sizeof rnd),bytes(viewer,33),quarters*250000000ULL)
                           :rings_create(bytes(rnd,sizeof rnd),quarters*250000000ULL);
-        } else job=rings_read(bytes(frame,sizeof frame));
+        } else job=rings_read(bytes(frame,PACKET));
         update();
     }
     return 1;

@@ -26,5 +26,5 @@ bun shrink.mjs out/rings/app
 # A separate install with no wallet or network capability.
 "$sos/tools/cc/badge-cc" "$d/app" -o "$d/app.wasm" --report
 sha256sum "$d/app.wasm"
-bun "$sos/sdk/c/tests/mock-host.ts" "$d/app.wasm" --trace --ticks 0 --keys "" --mock rings/mock.ts >"$d/test.log" 2>&1 || { tail -24 "$d/test.log" | cut -c1-270; exit 1; }
+bun "$sos/sdk/c/tests/mock-host.ts" "$d/app.wasm" --trace --ticks 0 --keys "" --mock rings/mock.ts >"$d/test.log" 2>&1 || { grep -E 'rings:|PROBLEM|Error|fail' "$d/test.log" | tail -24 | cut -c1-270; exit 1; }
 node "$d/sdk.mjs" "$d/test.log"
