@@ -11,3 +11,5 @@ one() {
 for m in Fast Hex Sha512 Ed25519 Sha256; do one lean "$m"; done
 one "$d" Fixture
 one rings Transfer
+one rings RingsApp
+lean -R rings rings/Check.lean
