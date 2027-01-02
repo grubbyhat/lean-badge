@@ -1,6 +1,6 @@
 // Public interop data only. No Solana signer, wallet, network client or provider credentials.
 import {ViewingKey,X25519PublicKey} from '@heliuslabs/spr/keypair'
-import {Data,decodeConfidential,decodeOutputData,encodeConfidential,encodeOutputData} from '@heliuslabs/spr/transaction'
+import {decodeConfidential,decodeOutputData} from '@heliuslabs/spr/transaction'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const seq=(i,n=32)=>Uint8Array.from({length:n},(_,k)=>i+k)
@@ -11,11 +11,14 @@ const separate=ViewingKey.fromBytes(seq(115))
 const salt=seq(91,16)
 const pub=demo.publicKey().toBytes()
 function output(value,index) {
-  const blinding=seq(7);blinding[0]=0
-  const data=encodeConfidential({assetId:1n,amount:value,blinding,data:new Data()})
+  // The public API exports the decoders. Write the minimal fixed layout here.
+  const data=Buffer.alloc(50)
+  data.writeBigUInt64LE(1n)
+  data.writeBigUInt64LE(value,8)
+  data.set(seq(7,31),17)
   const body=peer.encryptSlot(demo.publicKey(),data,salt,index)
   const pos=Buffer.alloc(4);pos.writeUInt32BE(index)
-  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,encodeOutputData(3,Buffer.concat([pub,body]))])
+  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,Buffer.from([1,84,0,0,0,3]),pub,body])
 }
 function open(frame,viewer=demo){
   assert.equal(frame.length,142)
