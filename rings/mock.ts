@@ -1,4 +1,5 @@
 import fs from "node:fs";
+let packet: Buffer;
 const log: string[] = [];
 const print = console.log;
 console.log = (...a: any[]) => { log.push(a.join(' ')); print(...a); };
@@ -13,7 +14,7 @@ export function install(c: any) {
     if(c.str(a[0])!=='memo-box') throw Error('unexpected storage key')
     return [c.s(contact)]
   })
-  c.filesForTests=files;
+  packet=files['letter.bin'];
   for (const n of ['storage.set','rpc.call','http.get','http.post'])
     c.api[n] = c.fn(() => { throw Error('unexpected '+n); });
 }
@@ -27,7 +28,6 @@ export function script(c: any) {
   want('Sealed for this badge');
   key(4);tick(72);want('A private memo');
   key(4);want('SHA-256');key(5);
-  const packet=c.filesForTests['letter.bin'];
   for(const i of [14,60,98,packet.length-1]){
     packet[i]^=1;key(3);key(2);key(4);tick(72);want('Memo rejected');key(5);packet[i]^=1;
   }
