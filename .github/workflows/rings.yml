@@ -1,0 +1,29 @@
+name: rings
+on:
+  push:
+    paths: ['rings/**', '.github/workflows/rings.yml', 'lean/**', 'app/rt.c']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: SDK reference (offline test data only)
+        run: |
+          mkdir -p out/rings
+          cp rings/sdk.mjs out/rings/
+          cd out/rings
+          npm install --ignore-scripts --no-audit --no-fund @heliuslabs/spr@0.10.1-alpha @solana/kit@8.6.0
+          node -e "if(require('./package-lock.json').packages['node_modules/@heliuslabs/spr'].integrity!=='sha512-Y4Kt+G8hSaCPO1ds9Hh8Mm4xeEJq2QQaDVJLaDDl45H49H/4j8d8Uu7EOA03WGwSuDfefQbbM5KXxCkyc9im4Q==')throw Error('unexpected package')"
+          node sdk.mjs generate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rings
+          path: |
+            out/rings/Fixture.lean
+            out/rings/extra.bin

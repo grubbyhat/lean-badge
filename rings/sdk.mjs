@@ -1,0 +1,50 @@
+// Public interop data only. No Solana signer, wallet, network client or provider credentials.
+import {ViewingKey,X25519PublicKey} from '@heliuslabs/spr/keypair'
+import {decodeConfidential,decodeOutputData} from '@heliuslabs/spr/transaction'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+const seq=(i,n=32)=>Uint8Array.from({length:n},(_,k)=>i+k)
+const hex=x=>Buffer.from(x).toString('hex')
+const demo=ViewingKey.fromBytes(seq(1))
+const peer=ViewingKey.fromBytes(seq(41))
+const salt=seq(91,16)
+const pub=demo.publicKey().toBytes()
+function output(value,index) {
+  const data=Buffer.alloc(50)
+  data.writeBigUInt64LE(1n)
+  data.writeBigUInt64LE(value,8)
+  data.set(seq(7),16)
+  data[47]=0
+  const body=peer.encryptSlot(demo.publicKey(),data,salt,index)
+  const pos=Buffer.alloc(4);pos.writeUInt32BE(index)
+  return Buffer.concat([peer.publicKey().toBytes(),salt,pos,Buffer.from([1,83,0,0,0,3]),pub,body])
+}
+function open(frame){
+  assert.equal(frame.length,140)
+  const out=decodeOutputData(frame.subarray(52))
+  assert.equal(out.scheme,3)
+  assert.equal(out.encoding,'encrypted')
+  assert.equal(hex(out.body.subarray(0,32)),hex(pub))
+  const plain=demo.decryptUtxo(out.body.subarray(32),X25519PublicKey.fromBytes(frame.subarray(0,32)),frame.subarray(32,48),frame.readUInt32BE(48))
+  const decoded=decodeConfidential(plain)
+  assert.equal(decoded.assetId,1n)
+  assert.equal(decoded.data.isEmpty(),true)
+  return decoded.amount
+}
+const note=output(1250000000n,2)
+assert.equal(open(note),1250000000n)
+console.log('Helius SDK verified reference SOL output')
+const lean='import Hex\nnamespace Rings\n'+
+  'def receiver := Hex.decode "'+hex(seq(1))+'"\n'+
+  'def receiverPub := Hex.decode "'+hex(pub)+'"\n'+
+  'def sample := Hex.decode "'+hex(note)+'"\nend Rings\n'
+if(process.argv[2]==='generate'){
+  fs.writeFileSync('Fixture.lean',lean)
+  fs.writeFileSync('extra.bin',output(3141592653n,257))
+} else {
+  const lines=fs.readFileSync(process.argv[2],'utf8')
+  const notes=Array.from(lines.matchAll(/rings-output ([0-9a-f]{280})/g),m=>Buffer.from(m[1],'hex'))
+  assert.ok(notes.length>=1)
+  for(const n of notes)assert.equal(open(n),250000000n)
+  console.log('Helius SDK opened the Lean outputs')
+}
