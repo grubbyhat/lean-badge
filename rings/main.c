@@ -10,6 +10,7 @@ extern obj initialize_RingsApp(uint8_t);
 extern obj rings_sample(uint32_t);
 extern obj rings_read(obj);
 extern obj rings_pair(obj);
+extern obj rings_payment(obj,obj,obj);
 extern obj rings_letter(obj,obj,obj);
 extern obj rings_encrypt(obj,obj,uint64_t);
 extern obj rings_create(obj,uint64_t);
@@ -25,13 +26,19 @@ extern size_t rt_live_objects(void);
 #define PACKET 142
 static obj job;
 static unsigned mode, state, started, steps, quarters=1, extra, writing;
-static ui_obj chart, title, caption, detail;
+static ui_obj brand, chart, title, caption, detail;
 static uint8_t frame[PACKET+1], viewer[34];
 static unsigned paired;
 static int external(void) { return paired && mode==2+extra; }
 
 
 #define INBOX 9
+#define PAYMENT 8
+#define RECORD 191
+static uint8_t payment[RECORD+1];
+static unsigned have_payment;
+static char txid[13];
+static uint32_t pay_slot;
 static uint8_t letter[226], dropkey[32], contact[33], revealed[81];
 static unsigned letter_size, pairing, reveal_at, show_digest;
 static void layout(void);
@@ -81,7 +88,15 @@ static void ready(void) {
     char pub[67];
     to_hex(contact,33,pub);
     printf("rings-view %s\n",pub);
-    mode=INBOX;
+    if(fs_size("payment.bin")==RECORD && fs_read("payment.bin",payment,sizeof payment)==RECORD &&
+       payment[142]==2 && !memcmp(contact,payment+59,33)){
+        memcpy(txid,payment+143,12);
+        txid[12]=0;
+        have_payment=1;
+        for(int i=0;i<12;i++) if(!txid[i] || !strchr("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",txid[i])) have_payment=0;
+        memcpy(&pay_slot,payment+155,4);
+    }
+    mode=have_payment?PAYMENT:INBOX;
     menu();
 }
 static void line(int y,unsigned size,uint32_t color,const char *msg) {
@@ -153,7 +168,12 @@ static void menu(void) {
     if(state==9) { memset(revealed,0,sizeof revealed); layout(); }
     state=0;
     char a[40],b[64];
-    if(mode==INBOX) {
+    ui_label_text(brand,mode==PAYMENT?"Helius Privacy Rings   /   Devnet":"Helius Privacy Rings   /   Offline demo");
+    if(mode==PAYMENT) {
+        memcpy(frame,payment,PACKET);
+        snprintf(b,sizeof b,"Slot %u    /    Output %u",pay_slot,payment[52]);
+        show("Private payment","Amount encrypted",b,"LEFT / RIGHT   Mode     SELECT   Reveal",BLUE);
+    } else if(mode==INBOX) {
         memset(frame,0,sizeof frame);
         int n=fs_size("letter.bin");
         letter_size=0;
@@ -233,8 +253,14 @@ static void update(void) {
             printf("rings: sealed %u ms\n",elapsed);
         } else {
             uint64_t n=ASK(rings_amount);
-            if (n>4294967295999999999ULL) { state=7; }
-            else {
+            if (n>4294967295999999999ULL || (mode==PAYMENT && n==0)) { state=7; }
+            else if(mode==PAYMENT) {
+                value(a,n);
+                reveal_at=sys_millis();
+                snprintf(b,sizeof b,"Tx  %s...    /    %u ms",txid,elapsed);
+                show("Decrypted in Lean 4",a,b,"CANCEL   Hide     SELECT   Replay",GREEN);
+                printf("rings: payment opened in %u ms\n",elapsed);
+            } else {
                 value(a,n);
                 snprintf(b,sizeof b,"Lean 4   /   %u ms   /   No funds moved",elapsed);
                 show("Decrypted output",a,b,"CANCEL   Back     SELECT   Replay",GREEN);
@@ -251,7 +277,8 @@ static void update(void) {
     }
     if(state==7) {
         printf("rings: invalid\n");
-        if(mode==INBOX) show("Memo rejected","Could not verify","Check recipient or resend","CANCEL   Back",0xCB4655);
+        if(mode==PAYMENT) show("Payment rejected","Cannot open output","Check the receipt","CANCEL   Back",0xCB3550);
+        else if(mode==INBOX) show("Memo rejected","Could not verify","Check recipient or resend","CANCEL   Back",0xCB4655);
         else show("Invalid example",writing?"Check receiver":"Check SDK packet","No funds moved","CANCEL   Back",0xBC3550);
     }
 }
@@ -259,6 +286,7 @@ static void update(void) {
 static void layout(void) {
     ui_clear();
     if(title.ref) {
+        badge_obj_free(&brand);
         badge_obj_free(&title);
         badge_obj_free(&chart);
         badge_obj_free(&caption);
@@ -266,8 +294,7 @@ static void layout(void) {
     }
     ui_label_opts big={.size=20,.color=COL_TEXT,.w=UI_W,.align=UI_CENTER};
     ui_label_opts small={.size=14,.color=COL_TEXT,.w=UI_W,.align=UI_CENTER};
-    ui_obj name=ui_label(0,5,"Helius Privacy Rings   /   Offline demo",&small);
-    badge_obj_free(&name);
+    brand=ui_label(0,5,"Helius Privacy Rings   /   Offline demo",&small);
     title=ui_label(0,32,"",&big);
     chart=ui_canvas(35,73,250,50,1,0);
     caption=ui_label(0,139,"",&big);
@@ -302,8 +329,9 @@ int32_t on_key(int32_t key,int32_t repeat) {
         menu();
     } else if(!state && (key==KEY_LEFT || key==KEY_RIGHT)) {
         unsigned n=2+extra+paired;
-        if(mode==INBOX) mode=key==KEY_RIGHT?0:n-1;
-        else if(key==KEY_RIGHT) mode=mode==n-1?INBOX:mode+1;
+        if(mode==PAYMENT) mode=key==KEY_RIGHT?INBOX:n-1;
+        else if(mode==INBOX) mode=key==KEY_RIGHT?0:(have_payment?PAYMENT:n-1);
+        else if(key==KEY_RIGHT) mode=mode==n-1?(have_payment?PAYMENT:INBOX):mode+1;
         else mode=mode==0?INBOX:mode-1;
         menu();
     } else if(!state && (mode==1 || external()) && (key==KEY_UP || key==KEY_DOWN)) {
@@ -321,6 +349,8 @@ int32_t on_key(int32_t key,int32_t repeat) {
             if(getentropy(rnd,sizeof rnd)) { badge_fail("No randomness"); return 0; }
             job=external()?rings_encrypt(bytes(rnd,sizeof rnd),bytes(viewer,33),quarters*250000000ULL)
                           :rings_create(bytes(rnd,sizeof rnd),quarters*250000000ULL);
+        } else if(mode==PAYMENT) {
+            job=rings_payment(bytes(dropkey,32),bytes(contact,33),bytes(payment,RECORD));
         } else if(mode==INBOX) {
             job=rings_letter(bytes(dropkey,32),bytes(contact,33),bytes(letter,letter_size));
         } else job=rings_read(bytes(frame,PACKET));
@@ -331,7 +361,7 @@ int32_t on_key(int32_t key,int32_t repeat) {
 
 void on_tick(int32_t ms) {
     (void)ms;
-    if(state==9 && (unsigned)sys_millis()-reveal_at>=45000) { menu(); return; }
+    if((state==9 || (state==6 && mode==PAYMENT)) && (unsigned)sys_millis()-reveal_at>=45000) { menu(); return; }
     if(!job || !state || state>=5) return;
     job=rings_step(job);
     steps++;

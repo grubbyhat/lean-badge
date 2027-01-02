@@ -56,6 +56,21 @@ def readPacket (frame : ByteArray) : Job :=
     else .shared ⟨false, Fast.slice frame 92 142, Fast.slice frame 0 53, receiverPub, zeros 0⟩
       (Ladder.init receiver peer)
 
+-- Trust the host for chain status. The trailing checksum detects corrupt
+-- transport, never authenticates a payment. The viewer key must match.
+@[export rings_payment]
+def receivePayment (secret contact record : ByteArray) : Job :=
+  if secret.size != 32 || contact.size != 33 || record.size != 191 ||
+    record.get! 0 != 4 || contact.get! 0 != 4 ||
+    record.get! 142 != 2 ||
+    Fast.slice record 53 59 != header || Fast.slice record 59 92 != contact then .failed
+  else if (Badge.sha256 (Fast.slice record 0 159)).bytes != Fast.slice record 159 191 then .failed
+  else
+    let peer := Fast.slice record 1 33
+    if (Ed25519.Fe.fromBytes peer).toBytes != peer then .failed
+    else .shared ⟨false, Fast.slice record 92 142, Fast.slice record 0 53, contact, zeros 0⟩
+      (Ladder.init secret peer)
+
 @[export rings_sample]
 def examplePacket (_ : UInt32) : ByteArray := sample
 

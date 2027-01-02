@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import fs from "node:fs";
 let packet: Buffer;
 const log: string[] = [];
@@ -10,6 +11,8 @@ export function install(c: any) {
   files['letter.bin']=fs.readFileSync('out/rings/letter-test.bin');
   const fixture=fs.readFileSync('out/rings/Fixture.lean','utf8');
   const contact = [...fixture.matchAll(/decode "([a-f0-9]+)"/g)].slice(0,2).map(m=>m[1]).join('');
+  const p=Buffer.concat([files['inbox.bin'],Buffer.of(2),Buffer.from('abcdef123456'),Buffer.of(1,0,0,0)])
+  files['payment.bin']=Buffer.concat([p,createHash('sha256').update(p).digest()])
   c.api['storage.get']=c.fn((a:any)=>{
     if(c.str(a[0])!=='memo-box') throw Error('unexpected storage key')
     return [c.s(contact)]
@@ -25,7 +28,8 @@ export function script(c: any) {
     if (!log.join('\n').includes(t)) c.problems.push('Missing '+t);
     log.length = 0;
   }
-  want('Sealed for this badge');
+  want('Amount encrypted');key(4);tick(70);want('3.141592653 SOL');
+  key(5);key(3);want('Sealed for this badge');
   key(4);tick(72);want('A private memo');
   key(4);want('SHA-256');key(5);
   for(const i of [14,60,98,packet.length-1]){

@@ -43,9 +43,11 @@ function Send-File($s,[string]$name,[byte[]]$bytes) {
 function Start-Inbox($serial) {
   [void](Send-Line $serial 'open home')
   $boot=Send-Line $serial 'lua run lean-rings'
-  if($boot -notmatch 'rings: menu 9'){$boot+=Wait-Text $serial 'rings: menu 9|trap|too long' 16}
-  if($boot -notmatch 'rings: menu 9' -or $boot -notmatch 'rings-view (04[0-9a-f]{64})'){throw 'No inbox found. Check Lean Rings and close other serial apps.'}
-  return $Matches[1]
+  if($boot -notmatch 'rings: menu [89]'){$boot+=Wait-Text $serial 'rings: menu [89]|trap|too long' 16}
+  if($boot -notmatch 'rings: menu [89]' -or $boot -notmatch 'rings-view (04[0-9a-f]{64})'){throw 'No inbox found. Check Lean Rings and close other serial apps.'}
+  $target=$Matches[1]
+  $script:payHome=($boot -match 'rings: menu 8')
+  return $target
 }
 if($Inbox) {
   $s=Open-Badge $Port
@@ -66,13 +68,14 @@ if($Inbox) {
     [void](Send-Line $s 'open home')
     Send-File $s 'letter.bin' $packet
     if((Start-Inbox $s) -ne $dest){ throw 'Inbox changed. Check the badge.' }
+    if((Send-Line $s 'lua mem') -match 'running lean-rings:' -and $script:payHome){[void](Send-Line $s 'key right')}
     return 'Memo delivered. Press SELECT on the badge.'
   } finally { $s.Close() }
 }
 if($Folder) {
 $dir=(Resolve-Path $Folder).Path
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $dir 'app.json') | ConvertFrom-Json
-if ($manifest.id -ne $App -or $manifest.version -ne "0.3.0" -or $manifest.permissions.Count -ne 0) { throw 'Expected offline lean-rings' }
+if ($manifest.id -ne $App -or $manifest.version -ne "0.4.0" -or $manifest.permissions.Count -ne 0) { throw 'Expected offline lean-rings' }
 
   $packet=[IO.File]::ReadAllBytes((Join-Path $dir 'extra.bin'))
   if ($packet.Length -ne 142) { throw 'Expected 142 byte SDK example' }
@@ -108,8 +111,8 @@ try {
   Send-File $s 'viewer.bin' $b
   $sent=$true
   $x=Send-Line $s 'lua run lean-rings'
-  if($x -notmatch 'rings: menu 9'){$x+=Wait-Text $s 'rings: menu 9|trap|too long' 18}
-  if($x -notmatch 'rings: menu 9'){throw 'Rings failed to start'}
+  if($x -notmatch 'rings: menu [89]'){$x+=Wait-Text $s 'rings: menu [89]|trap|too long' 18}
+  if($x -notmatch 'rings: menu [89]'){throw 'Rings failed to start'}
   Start-Sleep -Milliseconds 500
   $x=Send-Line $s 'key left'
   if ($x -notmatch 'rings: menu 3'){$x+=Wait-Text $s 'rings: menu 3' 3}

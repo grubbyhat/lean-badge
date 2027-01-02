@@ -21,4 +21,12 @@ def finishDemo (j : Job) : Job := Id.run do
 #guard stage (checkLetter ((Fast.push64 (Fast.push64 (zeros 0) 1) 0) ++ zeros 32 ++ Hex.decode "000103010041")) == 9
 #guard stage (checkLetter ((Fast.push64 (Fast.push64 (zeros 0) 1) 1) ++ zeros 32 ++ Hex.decode "000103010041")) == 7
 #guard stage (checkLetter ((Fast.push64 (Fast.push64 (zeros 0) 1) 0) ++ zeros 32 ++ Hex.decode "00010301000d")) == 7
+def stub := sample ++ (zeros 0).push 2 ++ zeros 16
+def testReceipt := stub ++ (Badge.sha256 stub).bytes
+#guard amount (finishDemo (receivePayment receiver receiverPub testReceipt)) == 1250000000
+#guard stage (receivePayment receiver receiverPub (testReceipt.set! 53 0)) == 7
+#guard stage (receivePayment receiver receiverPub (testReceipt.set! 142 3)) == 7
+#guard stage (receivePayment receiver receiverPub (testReceipt.set! 158 1)) == 7
+#guard stage (receivePayment receiver receiverPub (testReceipt.push 0)) == 7
+#guard stage (receivePayment receiver (zeros 33) testReceipt) == 7
 end Rings

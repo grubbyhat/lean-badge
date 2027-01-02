@@ -1,9 +1,9 @@
 {
   "id": "lean-rings",
   "name": "Lean Rings",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "@grubbyhat",
-  "summary": "Read a sealed Helius Privacy Rings memo in Lean 4. Offline, no funds.",
+  "summary": "Decrypt a Helius Privacy Rings devnet payment or memo in Lean 4. View only.",
   "icon": "charge",
   "accent": "386EE0",
   "category": "demos",
