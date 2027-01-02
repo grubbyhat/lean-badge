@@ -15,4 +15,10 @@ def finishDemo (j : Job) : Job := Id.run do
 #guard stage (create (zeros 80) 0) == 7
 #guard stage (encrypt (zeros 80) (zeros 32) 1) == 7
 #guard stage (finishDemo (encrypt (zeros 80) (tag ++ zeros 32) 1)) == 7
+#guard packet (finishDemo (pair receiver)) == receiverPub
+#guard stage (openLetter receiver receiverPub (zeros 177)) == 7
+#guard stage (openLetter receiver receiverPub (zeros 226)) == 7
+#guard stage (checkLetter ((Fast.push64 (Fast.push64 (zeros 0) 1) 0) ++ zeros 32 ++ Hex.decode "000103010041")) == 9
+#guard stage (checkLetter ((Fast.push64 (Fast.push64 (zeros 0) 1) 1) ++ zeros 32 ++ Hex.decode "000103010041")) == 7
+#guard stage (checkLetter ((Fast.push64 (Fast.push64 (zeros 0) 1) 0) ++ zeros 32 ++ Hex.decode "00010301000d")) == 7
 end Rings

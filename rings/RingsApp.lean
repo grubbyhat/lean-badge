@@ -1,8 +1,8 @@
 import Transfer
 import Fixture
 
-/- Only public, offline interop examples. No wallet access. The host passes
-   a fixed-length output packet or 80 bytes of fresh demo randomness. -/
+/- Offline interop. One standalone viewing key for receiving memos.
+   No wallet, signer or network access. -/
 namespace Rings
 
 def tag := Hex.decode "04"
@@ -15,9 +15,15 @@ structure Task where
   payload : ByteArray
   envelope : ByteArray
   recipient : ByteArray
+  letter : ByteArray := ByteArray.emptyWithCapacity 0
 
 inductive Job where
   | failed
+  | pairing (l : Ladder)
+  | pairingInv (a : Inv)
+  | address (pub : ByteArray)
+  | integrity (task : Task) (dh : ByteArray)
+  | note (body digest : ByteArray)
   | publicPoint (random dest : ByteArray) (value : UInt64) (l : Ladder)
   | publicInv (random dest : ByteArray) (value : UInt64) (a : Inv)
   | shared (task : Task) (l : Ladder)
@@ -47,7 +53,7 @@ def readPacket (frame : ByteArray) : Job :=
   else
     let peer := Fast.slice frame 1 33
     if (Ed25519.Fe.fromBytes peer).toBytes != peer then .failed
-    else .shared ⟨false, Fast.slice frame 92 142, Fast.slice frame 0 53, receiverPub⟩
+    else .shared ⟨false, Fast.slice frame 92 142, Fast.slice frame 0 53, receiverPub, zeros 0⟩
       (Ladder.init receiver peer)
 
 @[export rings_sample]
@@ -66,8 +72,52 @@ def create (random : ByteArray) (value : UInt64) : Job := encrypt random receive
 
 def context (t : Task) := label ++ Fast.slice t.envelope 33 53
 
+@[export rings_pair]
+def pair (seed : ByteArray) : Job :=
+  if seed.size != 32 then .failed else .pairing (Ladder.init seed base)
+
+-- The 32 trailing bytes belong to the USB transport, outside SDK OutputData.
+-- Accept zero-value confidential SOL, with exactly one printable memo.
+@[export rings_letter]
+def openLetter (seed pub frame : ByteArray) : Job :=
+  if seed.size != 32 || pub.size != 33 || frame.size < 178 || frame.size > 225 then .failed
+  else if frame.get! 0 != 4 || frame.get! 53 != 1 ||
+          (frame.get! 54).toNat != frame.size - 90 ||
+          Fast.slice frame 55 59 != Hex.decode "00000003" ||
+          Fast.slice frame 59 92 != pub || Fast.slice frame 49 53 != zeros 4 then .failed
+  else
+    let peer := Fast.slice frame 1 33
+    if (Ed25519.Fe.fromBytes peer).toBytes != peer then .failed
+    else .shared ⟨false, Fast.slice frame 92 (frame.size - 32), Fast.slice frame 0 53, pub, frame⟩
+      (Ladder.init seed peer)
+
+def checkLetter (p : ByteArray) : Job := Id.run do
+  if p.size < 54 || p.size > 101 || Fast.le64 p 0 != 1 || Fast.le64 p 8 != 0 ||
+     Fast.slice p 48 51 != Hex.decode "000103" ||
+     p.get! 52 != 0 || (p.get! 51).toNat != p.size - 53 then return .failed
+  let body := Fast.slice p 53 p.size
+  let mut visible := false
+  for i in [:body.size] do
+    let v := body.get! i
+    if v < 32 || v > 126 then return .failed
+    if v != 32 then visible := true
+  if !visible then return .failed
+  return .note body (Badge.sha256 body).bytes
+
+def matchesTag (a b : ByteArray) : Bool := Id.run do
+  if a.size != 32 || b.size != 32 then return false
+  let mut diff : UInt8 := 0
+  for i in [:32] do diff := diff ||| (a.get! i ^^^ b.get! i)
+  return diff == 0
+
 @[export rings_step]
 def step : Job → Job
+  | .pairing l =>
+    let a := l.step
+    if a.left == 0 then .pairingInv {x := a.x, z := a.z} else .pairing a
+  | .pairingInv a =>
+    let y := a.step
+    if y.left != 0 then .pairingInv y else .address (tag ++ y.finish)
   | .publicPoint random dest v l =>
     let a := l.step
     if a.left == 0 then .publicInv random dest v {x := a.x, z := a.z} else .publicPoint random dest v a
@@ -75,14 +125,23 @@ def step : Job → Job
     let y := a.step
     if y.left != 0 then .publicInv random dest v y else
     let envelope := tag ++ y.finish ++ Fast.slice random 32 48 ++ zeros 4
-    .shared ⟨true, plaintext v random, envelope, dest⟩
+    .shared ⟨true, plaintext v random, envelope, dest, zeros 0⟩
       (Ladder.init (Fast.slice random 0 32) (Fast.slice dest 1 33))
   | .shared task l =>
     let a := l.step
     if a.left == 0 then .inverse task {x := a.x, z := a.z} else .shared task a
   | .inverse task a =>
     let y := a.step
-    if y.left == 0 then .extract task y.finish else .inverse task y
+    if y.left != 0 then .inverse task y
+    else if task.letter.size == 0 then .extract task y.finish
+    else .integrity task y.finish
+  | .integrity task dh =>
+    if dh == zeros 32 then .failed else
+    let n := task.letter.size - 32
+    let k := hmac dh "Lean Rings USB memo v1".toUTF8
+    let expected := hmac k (Fast.slice task.letter 0 n)
+    if matchesTag expected (Fast.slice task.letter n task.letter.size)
+    then .extract task dh else .failed
   | .extract task dh =>
     if dh == zeros 32 then .failed else
     .first task (hmac (zeros 32) (dh ++ Fast.slice task.envelope 0 33 ++ task.recipient))
@@ -92,14 +151,18 @@ def step : Job → Job
   | .prepare task aes nonce => .process task (schedule aes) nonce (ByteArray.emptyWithCapacity 50)
   | .process task keys nonce out =>
     let data := cryptPart keys nonce task.payload out
-    if data.size < 50 then .process task keys nonce data
+    if data.size < task.payload.size then .process task keys nonce data
     else if task.writing then .sealed (task.envelope ++ header ++ task.recipient ++ data)
-    else parse data
+    else if task.letter.size > 0 then checkLetter data else parse data
   | x => x
 
 @[export rings_stage]
 def stage : Job → UInt32
   | .failed => 7
+  | .pairing .. | .pairingInv .. => 1
+  | .integrity .. => 3
+  | .address .. => 8
+  | .note .. => 9
   | .publicPoint .. | .publicInv .. => 1
   | .shared .. | .inverse .. => 2
   | .extract .. | .first .. | .second .. => 3
@@ -109,6 +172,8 @@ def stage : Job → UInt32
 
 @[export rings_frame]
 def packet : Job → ByteArray
+  | .address pub => pub
+  | .note msg digest => digest ++ msg
   | .sealed data => data
   | _ => ByteArray.emptyWithCapacity 0
 
