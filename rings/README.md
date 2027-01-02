@@ -1,12 +1,39 @@
 # Lean Rings
 
-An offline experiment on a Solana Breakpoint badge. Lean encrypts and opens the 50-byte SOL output payload used by [Helius Privacy Rings](https://www.helius.dev/docs/privacy/guides/send). The separate app ID is `lean-rings`. Its permissions list is empty. No sign-in, RPC, wallet storage or test-run window is needed.
+Open a confidential [Helius Privacy Rings memo](https://www.helius.dev/docs/privacy/guides/send) on a Solana Breakpoint badge. The SDK seals a fresh message, USB delivers the ciphertext and Lean 4 decrypts it on the device. **No Solana transaction is created, signed, submitted or proved.** No funds move.
 
-**Demo data only.** The built-in recipient is a published test vector. Anyone can read its examples. No payment is created, proved, signed or submitted. An amount on this screen is never evidence of a deposit.
+## Reveal the blind challenge
 
-## On the badge
+1. Open **Apps → Lean Rings**. It has a separate ID, `lean-rings`, with no network permissions.
+2. On **Private memo**, press **SELECT** to reveal the message. Press **SELECT** again for the full SHA-256. CANCEL hides the message. The screen also hides it after 45 seconds. The encrypted memo can be reopened.
+3. Compare the four rows with the hash published by the sender before delivery. The [hardware test run](https://github.com/grubbyhat/lean-badge/actions/runs/53320111494) published the following hash. The physical badge displayed the same digest after 4,672 ms.
 
-Open **Apps → Lean Rings**. Use LEFT or RIGHT to switch modes. CANCEL stops work, returns to the mode selector, or exits from the selector.
+```
+3427f31e11f42fa5
+7b113f0fe8361f1b
+4456b32d341793e8
+2d1721cb241a151c
+```
+
+That checks one message end to end. The hash does not establish the sender's identity, prove which code a device ran, or attest to a transaction.
+
+## Send another memo
+
+With the badge plugged into a Windows PC, close other serial monitors. Each delivery replaces the current memo. Files below are in the `rings` folder.
+
+- **Helius Challenge.cmd** runs the official SDK on a GitHub-hosted runner. It needs the GitHub CLI signed in with workflow access to this repository. Confirm the selected port. The runner chooses a random 16-character hex string, encrypts it with `encryptConfidentialTransfer` and publishes the SHA-256. The computer receives a ciphertext and a hash. The sender necessarily knows the plaintext while encrypting. The public demo recipient, ciphertext and hash are public workflow data. No typed message goes to GitHub.
+- **Send Memo.cmd** opens a local composer. Enter up to 48 printable ASCII characters. It runs the offline encoder with Node 22+ and uses the USB port you select. No package installation or GitHub access needed. CI compares its bytes with the SDK under identical inputs. Compare the prefix after decryption. The screen wraps long text into fixed-width chunks.
+- To send typed text using the SDK itself on a development machine with the pinned SDK installed, pipe a line of input to `powershell -NoProfile -File rings/usb.ps1 -Port COM4 -Inbox -FromPipe -Sdk`. To read only the demo public address, omit `-FromPipe -Sdk`.
+
+## What's private
+
+This is a demonstration with test messages. Use no sensitive data. Opening the inbox creates a **viewing key** for this app only, stored in ordinary app storage across restarts. It has no authority to spend funds. Someone with storage access could recover it. USB access can also control buttons and capture the badge screen. The app does not log memo text or the viewing secret to the console. The computer and the badge have to trust each other.
+
+The SDK builds a zero-value SOL output for an unregistered demo recipient with a single memo record. The only key from the device that the sender uses is its public viewing key. The SDK's output is carried in a custom USB frame with a 53-byte envelope and a 32-byte HMAC-SHA256 integrity tag. Anyone with the public address can construct a new memo. Replays are possible. This protocol has no on-chain commitment or sender verification. The Lean implementation is variable-time.
+
+## Other modes
+
+Use LEFT or RIGHT at the menu to switch. The following examples use public test keys unless you pair a separate one-shot receiver. Anyone can open the built-in examples.
 
 - **SDK example** – SELECT opens the encrypted 1.25 SOL example. Each of the 50 bars represents a ciphertext byte. Colour tracks completed Lean steps.
 - **Create output** – UP or DOWN changes the demo amount in 0.25 SOL increments. SELECT generates fresh output data. SELECT again opens that output locally.
@@ -34,5 +61,5 @@ On a BP26 badge with Solana OS 2.5.1, the 0.2.0 interpreted WASM build encrypted
 
 - [Transfer.lean](Transfer.lean) implements X25519 using the existing Lean Client field arithmetic, HKDF-SHA256 and AES-256-CTR. [RingsApp.lean](RingsApp.lean) handles the state machine, serialization and decoding. The C host drives the screen, buttons, random bytes and USB files. [Check.lean](Check.lean) contains executable checks, including the AES-256 known-answer test. These tests are not a formal cryptographic proof.
 - [sdk.mjs](sdk.mjs) uses `@heliuslabs/spr@0.10.1-alpha` on the CI runner. It packs the small fixed layout, calls the SDK's encryptSlot, then checks the compiled badge outputs with decodeOutputData, decryptUtxo and decodeConfidential. [mock.ts](mock.ts) tests the badge binary with Solana OS's C test host. [receive.mjs](receive.mjs) is an independent receiver using Node's built-in crypto.
-- The 142-byte demo packet has a local 53-byte envelope (tagged transaction viewing key, 16-byte salt and big-endian output index), followed by 89 bytes of SDK OutputData. Only the confidential SOL layout with no records or program is supported. The reference implementation is [pinned here](https://github.com/helius-labs/privacy-rings/tree/718cdda468f89066dcb30ae2fc1051f7fb584961/sdk-libs/ts/src).
-- The app checks format and key agreement. It has no authenticated chain data, output commitment check, spendable inputs, proof generation, signing or settlement. The packet alone has no authentication tag. Test code is variable-time. Do not supply wallet keys or use this for real secrets or funds.
+- [memo.mjs](memo.mjs) supplies both the SDK challenge and the independent Windows encoder. The SDK path calls createProofOutput, withMemo and encryptConfidentialTransfer. The proof output is an input structure, not a proof. The [SDK source](https://github.com/helius-labs/privacy-rings/tree/718cdda468f89066dcb30ae2fc1051f7fb584961/sdk-libs/ts/src) documents the format. The Windows default uses built-in crypto. Lean handles X25519, integrity checking, HKDF-SHA256, AES-256-CTR, decoding and hashing the recovered text.
+- The USB example uses a fixed 142-byte packet. The memo format uses 178–225 bytes. The underlying SDK OutputData starts at byte 53. The Windows installation bundle contains the badge binary and scripts. Run the commands above from its top-level folder.
