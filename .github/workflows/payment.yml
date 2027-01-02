@@ -1,0 +1,36 @@
+name: Private payment on isolated Solana
+on:
+  push:
+    paths: ['payment/**', '.github/workflows/payment.yml']
+  workflow_dispatch:
+    inputs:
+      receiver:
+        description: Public demo viewing key from Lean Rings. No wallet secrets.
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  settle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Boot the pinned Helius localnet in this disposable runner
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/helius-labs/privacy-rings/releases/download/cli-v0.10.0/zolana-linux-x64-cli-v0.10.0 -o "$RUNNER_TEMP/zolana"
+          echo "3ad80217e630cf74def3679f39f06c6c0f8a3b71812e0a901a8569f7461b0ce5  $RUNNER_TEMP/zolana" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/zolana"
+          "$RUNNER_TEMP/zolana" dev start
+      - name: Run the private payment
+        working-directory: payment
+        env:
+          RECEIVER: ${{ inputs.receiver }}
+          SOLANA_RPC_URL: http://127.0.0.1:8899
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund @heliuslabs/spr@0.10.1-alpha @solana/kit@8.6.0
+          node -e "if(require('./package-lock.json').packages['node_modules/@heliuslabs/spr'].integrity!=='sha512-Y4Kt+G8hSaCPO1ds9Hh8Mm4xeEJq2QQaDVJLaDDl45H49H/4j8d8Uu7EOA03WGwSuDfefQbbM5KXxCkyc9im4Q==')throw Error('unexpected package')"
+          node local.mjs
