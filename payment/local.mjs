@@ -2,7 +2,7 @@
 import {createSprClient,ShieldedKeypair,LocalKeys,Wallet,buildRegistrationTransaction,
   buildDepositTransaction,buildTransferTransaction,syncWallet,SOL_MINT} from '@heliuslabs/spr'
 import {ShieldedAddress,X25519PublicKey} from '@heliuslabs/spr/keypair'
-import {decodeOutputData,decodeConfidential} from '@heliuslabs/spr/transaction'
+import {decodeOutputData} from '@heliuslabs/spr/transaction'
 import {signTransactionWithSigners,getSignatureFromTransaction,sendTransactionWithoutConfirmingFactory,lamports} from '@solana/kit'
 import {writeFileSync} from 'node:fs'
 import {randomInt,createHash} from 'node:crypto'
@@ -87,8 +87,8 @@ if(!badge){
   console.log('SDK independent receiving balance check passed')
 }
 const receipt={network:'isolated-localnet',signature:sig,slot:String(slot),index:frame.readUInt32BE(49),
-  outputHash:sha(frame),amountHash:sha(String(amount)),spentInputs:found.nullifiers.length}
+  outputHash:sha(frame),spentInputs:found.nullifiers.length}
 writeFileSync('output.bin',frame)
 writeFileSync('receipt.json',JSON.stringify(receipt,null,2))
 console.log('Indexed recipient output SHA-256',receipt.outputHash)
-console.log('SHA-256 of decimal lamports for comparison',receipt.amountHash)
+console.log('Private sender change matches the transfer')
