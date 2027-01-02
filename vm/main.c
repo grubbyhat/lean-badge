@@ -79,8 +79,9 @@ static void send_part(void){
     for(unsigned j=0;j<n;j++){buf[2*j]=alpha[p[off+j]>>4];buf[2*j+1]=alpha[p[off+j]&15];}
     buf[2*n]=0;
     printf("vmp %03u %s\n",part,buf);
+    fflush(stdout);
     part++;
-    if(off+n==N){printf("vm: exported %u\n",N);exporting=0;result();}
+    if(off+n==N){printf("vm: exported %u\n",N);fflush(stdout);exporting=0;result();}
     else if(part%10==0)fill(274*(off+n)/N,BLUE);
 }
 void on_start(void){
