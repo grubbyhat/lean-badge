@@ -1,9 +1,9 @@
 {
   "id": "lean-rings",
   "name": "Lean Rings",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "@grubbyhat",
-  "summary": "Open and create Helius Privacy Rings test outputs in Lean 4. Offline demo only.",
+  "summary": "Read a sealed Helius Privacy Rings memo in Lean 4. Offline, no funds.",
   "icon": "charge",
   "accent": "386EE0",
   "category": "demos",

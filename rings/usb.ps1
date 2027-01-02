@@ -39,7 +39,7 @@ function Send-File($s,[string]$name,[byte[]]$bytes) {
 if($Folder) {
 $dir=(Resolve-Path $Folder).Path
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $dir 'app.json') | ConvertFrom-Json
-if ($manifest.id -ne $App -or $manifest.version -ne "0.2.0" -or $manifest.permissions.Count -ne 0) { throw 'Expected offline lean-rings' }
+if ($manifest.id -ne $App -or $manifest.version -ne "0.3.0" -or $manifest.permissions.Count -ne 0) { throw 'Expected offline lean-rings' }
 
   $packet=[IO.File]::ReadAllBytes((Join-Path $dir 'extra.bin'))
   if ($packet.Length -ne 142) { throw 'Expected 142 byte SDK example' }
@@ -75,8 +75,8 @@ try {
   Send-File $s 'viewer.bin' $b
   $sent=$true
   $x=Send-Line $s 'lua run lean-rings'
-  if($x -notmatch 'rings: menu 0'){$x+=Wait-Text $s 'rings: menu 0|trap|too long' 8}
-  if($x -notmatch 'rings: menu 0'){throw 'Rings failed to start'}
+  if($x -notmatch 'rings: menu 9'){$x+=Wait-Text $s 'rings: menu 9|trap|too long' 18}
+  if($x -notmatch 'rings: menu 9'){throw 'Rings failed to start'}
   Start-Sleep -Milliseconds 500
   $x=Send-Line $s 'key left'
   if ($x -notmatch 'rings: menu 3'){$x+=Wait-Text $s 'rings: menu 3' 3}
