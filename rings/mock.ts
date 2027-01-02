@@ -49,6 +49,10 @@ export function install(c: any) {
   fixtureTx=signed(f,owner)
   wrong=signed(f,Buffer.alloc(32,12))
   broken=signed(f,owner,b=>b[242]=255)
+  files['receipt.bin']=Buffer.from(ok(fixtureTx).body)
+  fs.writeFileSync('out/rings/route-test.bin',files['route.bin'])
+  fs.writeFileSync('out/rings/receipt-test.bin',files['receipt.bin'])
+  c.api['ui.input']=c.fn((a:any)=>{c.later(a[2],['Challenge42'],'challenge');return []})
   packet=files['letter.bin'];
   c.api['http.post']=c.fn((a:any)=>{
     if(c.str(a[0])!=='https://lean-rings-inbox.vercel.app/api/inbox'||c.str(a[1])!=='devnet')throw Error('route')
@@ -85,6 +89,11 @@ export function script(c: any) {
   reply=ok(fixtureTx);key(0);key(5);c.deliver();tick(4);want('Amount encrypted')
   poll(ok(fixtureTx),'signed receipt verified via wifi')
   key(4);tick(70);want('1.25 SOL')
+  key(5);key(1);tick(4);want('Prove viewing key')
+  key(3);c.deliver();want('Custom challenge')
+  key(4);tick(21);key(5);want('Signature verified')
+  key(1);tick(4);key(3);c.deliver();key(4);tick(165);want('Generated in Lean 4')
+  key(3);key(4);tick(165);want('Generated in Lean 4')
   key(5);key(3);want('Sealed for this badge');
   key(4);tick(72);want('A private memo');
   key(4);want('SHA-256');key(5);
